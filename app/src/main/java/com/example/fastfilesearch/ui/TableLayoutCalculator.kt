@@ -15,6 +15,9 @@ data class TableDimensions(
 
 object TableLayoutCalculator {
 
+    val MIN_RESIZE_COL_WIDTH: Dp = 48.dp
+    val MAX_RESIZE_COL_WIDTH: Dp = 900.dp
+
     /**
      * Calculates exact column widths, row number width, and total table width using TextMeasurer:
      * - rowNumWidth is measured dynamically within 42.dp..68.dp.
@@ -86,7 +89,7 @@ object TableLayoutCalculator {
                 text = colTitle,
                 style = headerTextStyle
             ).size.width
-            val headerWidthDp = with(density) { headerWidthPx.toDp() } + 20.dp
+            val headerWidthDp = with(density) { headerWidthPx.toDp() } + 34.dp
 
             val sampleCells = rowsData.take(80).mapNotNull { it.second.getOrNull(colIndex) }
             val longestCell = sampleCells.maxByOrNull { it.length } ?: ""
@@ -137,6 +140,33 @@ object TableLayoutCalculator {
             rowNumWidth = rowNumWidth,
             columnWidths = baseWidths,
             totalTableWidth = totalTableWidth
+        )
+    }
+
+    fun applyColumnResizeDelta(
+        currentWidth: Dp,
+        dragDeltaDp: Dp,
+        isRtl: Boolean,
+        minWidth: Dp = MIN_RESIZE_COL_WIDTH,
+        maxWidth: Dp = MAX_RESIZE_COL_WIDTH
+    ): Dp {
+        val signedDelta = if (isRtl) -dragDeltaDp else dragDeltaDp
+        return (currentWidth + signedDelta).coerceIn(minWidth, maxWidth)
+    }
+
+    fun applyCustomColumnWidths(
+        baseDims: TableDimensions,
+        customColumnWidths: Map<Int, Dp>
+    ): TableDimensions {
+        if (customColumnWidths.isEmpty()) return baseDims
+        val merged = baseDims.columnWidths.mapIndexed { idx, autoWidth ->
+            customColumnWidths[idx]?.coerceIn(MIN_RESIZE_COL_WIDTH, MAX_RESIZE_COL_WIDTH) ?: autoWidth
+        }
+        val total = baseDims.rowNumWidth + merged.fold(0.dp) { acc, d -> acc + d }
+        return TableDimensions(
+            rowNumWidth = baseDims.rowNumWidth,
+            columnWidths = merged,
+            totalTableWidth = total
         )
     }
 }

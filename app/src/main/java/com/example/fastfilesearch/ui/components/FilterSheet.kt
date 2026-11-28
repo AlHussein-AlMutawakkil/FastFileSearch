@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.SearchUiState
 import com.example.fastfilesearch.model.SearchFilter
 import com.example.fastfilesearch.model.SearchMethod
-import com.example.fastfilesearch.model.SupportedFileTypeGroups
 import com.example.fastfilesearch.parser.FileParserDispatcher
 import com.example.fastfilesearch.ui.FileTypeHelper
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
@@ -102,6 +101,20 @@ fun FilterSheet(
                     tempSelectedExtensions.contains(FileParserDispatcher.getExtension(file.fileName))
             matchesWorkspace && matchesExtension
         }
+    }
+
+    val availableFileTypeGroups = remember(
+        uiState.indexedFiles,
+        uiState.activeWorkspace,
+        tempSelectedWorkspaceIds,
+        tempSelectedExtensions
+    ) {
+        FileTypeHelper.computeAvailableFileTypeGroups(
+            indexedFiles = uiState.indexedFiles,
+            activeWorkspaceId = uiState.activeWorkspace?.id,
+            selectedWorkspaceIds = tempSelectedWorkspaceIds,
+            selectedExtensions = tempSelectedExtensions
+        )
     }
 
     val displayedFiles = remember(availableFiles, fileSearchQuery) {
@@ -303,56 +316,66 @@ fun FilterSheet(
                             }
                         }
 
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SupportedFileTypeGroups.ALL_GROUPS.forEach { group ->
-                                val isGroupSelected = group.extensions.any { tempSelectedExtensions.contains(it) }
-                                val visual = FileTypeHelper.getVisualForGroup(group)
+                        if (availableFileTypeGroups.isEmpty()) {
+                            Text(
+                                text = "لا توجد أنواع ملفات مفهرسة في النطاق المحدد.",
+                                fontSize = 13.sp,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        } else {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                availableFileTypeGroups.forEach { visibleGroup ->
+                                    val group = visibleGroup.group
+                                    val isGroupSelected = group.extensions.any { tempSelectedExtensions.contains(it) }
+                                    val visual = FileTypeHelper.getVisualForGroup(group)
 
-                                val chipBg = if (isGroupSelected) colors.subCardBackground else colors.screenBackground
+                                    val chipBg = if (isGroupSelected) colors.subCardBackground else colors.screenBackground
 
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(chipBg)
-                                        .border(
-                                            width = if (isGroupSelected) 1.5.dp else 0.7.dp,
-                                            color = if (isGroupSelected) colors.controlActiveBackground else colors.divider,
-                                            shape = RoundedCornerShape(12.dp)
-                                        )
-                                        .clickable {
-                                            tempSelectedExtensions = if (isGroupSelected) {
-                                                tempSelectedExtensions - group.extensions
-                                            } else {
-                                                tempSelectedExtensions + group.extensions
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(chipBg)
+                                            .border(
+                                                width = if (isGroupSelected) 1.5.dp else 0.7.dp,
+                                                color = if (isGroupSelected) colors.controlActiveBackground else colors.divider,
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
+                                            .clickable {
+                                                tempSelectedExtensions = if (isGroupSelected) {
+                                                    tempSelectedExtensions - group.extensions
+                                                } else {
+                                                    tempSelectedExtensions + group.extensions
+                                                }
                                             }
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = visual.icon,
-                                        contentDescription = null,
-                                        tint = visual.color,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = group.displayName,
-                                        fontSize = 13.sp,
-                                        fontWeight = if (isGroupSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = colors.textPrimary
-                                    )
-                                    if (isGroupSelected) {
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         Icon(
-                                            imageVector = Icons.Default.Check,
+                                            imageVector = visual.icon,
                                             contentDescription = null,
-                                            tint = colors.textPrimary,
-                                            modifier = Modifier.size(14.dp)
+                                            tint = visual.color,
+                                            modifier = Modifier.size(16.dp)
                                         )
+                                        Text(
+                                            text = group.displayName,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isGroupSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = colors.textPrimary
+                                        )
+                                        if (isGroupSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = colors.textPrimary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

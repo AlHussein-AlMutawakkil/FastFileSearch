@@ -3,6 +3,8 @@ package com.example.fastfilesearch.parser
 import android.util.Xml
 import com.example.fastfilesearch.model.FileSegment
 import com.example.fastfilesearch.util.ArabicNormalizer
+import org.apache.poi.hwpf.HWPFDocument
+import org.apache.poi.hwpf.extractor.WordExtractor
 import org.xmlpull.v1.XmlPullParser
 import java.io.InputStream
 import java.util.zip.ZipInputStream
@@ -100,6 +102,47 @@ object DocxParser {
                 }
             }
             eventType = parser.next()
+        }
+    }
+
+    /**
+     * Extracts text paragraphs from legacy binary Word (.doc) files via Apache POI Scratchpad (HWPF).
+     */
+    fun parseLegacyDoc(
+        inputStream: InputStream,
+        fileUri: String,
+        fileName: String,
+        onSegmentFound: (FileSegment) -> Unit
+    ) {
+        try {
+            var idx = 0
+            HWPFDocument(inputStream).use { hwpf ->
+                WordExtractor(hwpf).use { extractor ->
+                    for (rawPara in extractor.paragraphText) {
+                        val cleaned = rawPara
+                            .replace("\u0007", " ")
+                            .replace("[\r\n]+".toRegex(), " ")
+                            .trim()
+                        if (cleaned.isNotEmpty()) {
+                            val normalized = ArabicNormalizer.normalize(cleaned)
+                            if (normalized.isNotEmpty()) {
+                                idx++
+                                onSegmentFound(
+                                    FileSegment(
+                                        fileUri = fileUri,
+                                        fileName = fileName,
+                                        location = "فقرة $idx",
+                                        content = cleaned,
+                                        normalizedContent = normalized
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // Skip corrupt, encrypted, or non-OLE .doc files safely
         }
     }
 }

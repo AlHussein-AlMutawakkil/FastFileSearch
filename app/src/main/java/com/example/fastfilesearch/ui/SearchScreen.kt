@@ -12,12 +12,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -82,6 +85,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -115,13 +119,30 @@ import com.example.fastfilesearch.model.SearchMethod
 import com.example.fastfilesearch.model.SearchResult
 import com.example.fastfilesearch.model.SupportedFileTypeGroups
 import com.example.fastfilesearch.security.AppLockManager
+import com.example.fastfilesearch.ui.components.ColumnSortFilterDialog
 import com.example.fastfilesearch.ui.components.EmptyFolderPrompt
+import com.example.fastfilesearch.ui.components.ExcelCellDetailDialogInfo
+import com.example.fastfilesearch.ui.components.ExcelFileTopBar
+import com.example.fastfilesearch.ui.components.ExcelSheetResolvedRows
+import com.example.fastfilesearch.ui.components.ExcelSheetStrip
+import com.example.fastfilesearch.ui.components.ExcelSheetUiState
+import com.example.fastfilesearch.ui.components.ExcelTableColumnHeaderRow
+import com.example.fastfilesearch.ui.components.ExcelTableDataRow
+import com.example.fastfilesearch.ui.components.ExcelTableEmptyFilterBanner
+import com.example.fastfilesearch.ui.components.ExcelTableSheetFooter
+import com.example.fastfilesearch.ui.components.FileDetailsDialog
+import com.example.fastfilesearch.ui.components.FileExportChoiceDialog
 import com.example.fastfilesearch.ui.components.FileResultGroup
 import com.example.fastfilesearch.ui.components.FilterSheet
 import com.example.fastfilesearch.ui.components.NoResultsPrompt
-import com.example.fastfilesearch.ui.components.OfficialExcelTableCard
 import com.example.fastfilesearch.ui.components.ReadyToSearchPrompt
+import com.example.fastfilesearch.ui.components.TextDetailInfo
+import com.example.fastfilesearch.ui.components.UnifiedTextDetailDialog
 import com.example.fastfilesearch.ui.components.WordPdfGroupedCard
+import com.example.fastfilesearch.ui.components.buildExcelSheetTables
+import com.example.fastfilesearch.ui.components.rememberExcelSheetBaseDimensions
+import com.example.fastfilesearch.ui.components.rememberExcelTableColors
+import com.example.fastfilesearch.ui.components.resolveExcelSheetRows
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.AppSectionCard
 import com.example.fastfilesearch.ui.designsystem.AppSelectableRow
@@ -163,7 +184,7 @@ enum class AppDestination {
     LICENSE
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SearchScreen(
     uiState: SearchUiState,
@@ -216,6 +237,11 @@ fun SearchScreen(
     var pendingWorkbookToSave by remember { mutableStateOf<org.apache.poi.xssf.usermodel.XSSFWorkbook?>(null) }
     var pendingExportItemCount by remember { mutableStateOf(0) }
     var collapsedFileUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val resultsListState = rememberLazyListState()
+    val excelSheetStates = remember { mutableMapOf<String, ExcelSheetUiState>() }
+    var activeExcelCellDetail by remember { mutableStateOf<ExcelCellDetailDialogInfo?>(null) }
+    var activeFileDetailsGroup by remember { mutableStateOf<FileResultGroup?>(null) }
+    var activeExportChoiceGroup by remember { mutableStateOf<FileResultGroup?>(null) }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -322,6 +348,13 @@ fun SearchScreen(
 
     LaunchedEffect(uiState.searchQuery) {
         collapsedFileUris = emptySet()
+        excelSheetStates.clear()
+        activeExcelCellDetail = null
+        activeFileDetailsGroup = null
+        activeExportChoiceGroup = null
+        if (resultsListState.firstVisibleItemIndex > 0 || resultsListState.firstVisibleItemScrollOffset > 0) {
+            resultsListState.scrollToItem(0)
+        }
         if (uiState.searchQuery.isNotBlank()) {
             currentDestination = AppDestination.SEARCH
             activeRecordDetail = null
@@ -360,6 +393,31 @@ fun SearchScreen(
     }
     val workspacesById = remember(uiState.workspaces) {
         uiState.workspaces.associateBy { it.id }
+    }
+
+    val exportFileResults: (List<SearchResult>, Boolean) -> Unit = { resultsToExport, saveToDevice ->
+        if (saveToDevice) {
+            startExcelSave(itemCount = resultsToExport.size) {
+                ExcelExporter.buildWorkbookForAllResults(resultsToExport)
+            }
+        } else {
+            startExcelShare(itemCount = resultsToExport.size) {
+                ExcelExporter.exportAllResultsToCache(context, resultsToExport)
+            }
+        }
+    }
+
+    val fileSheetTables = remember(groupedResults) {
+        groupedResults.associate { group ->
+            group.fileUri to if (group.isDocument) emptyList() else buildExcelSheetTables(group)
+        }
+    }
+
+    val activeSheetKeys = remember(fileSheetTables) {
+        fileSheetTables.values.flatten().map { it.sheetResetKey }.toSet()
+    }
+    LaunchedEffect(activeSheetKeys) {
+        excelSheetStates.keys.retainAll(activeSheetKeys)
     }
 
     val allSelectableCells = remember(groupedResults) {
@@ -535,6 +593,42 @@ fun SearchScreen(
                     onDismiss = {
                         showFilterSheet = false
                     }
+                )
+            }
+
+            activeFileDetailsGroup?.let { detailsGroup ->
+                val detailsRecord = indexedFilesByUri[detailsGroup.fileUri]
+                val detailsWorkspaceName = detailsRecord?.let { workspacesById[it.workspaceId]?.name }
+                FileDetailsDialog(
+                    fileName = detailsGroup.fileName,
+                    matchesCount = detailsGroup.results.size,
+                    fileRecord = detailsRecord,
+                    workspaceName = detailsWorkspaceName,
+                    onOpenFile = { onOpenFile(detailsGroup.fileUri) },
+                    onDismissRequest = { activeFileDetailsGroup = null }
+                )
+            }
+
+            activeExportChoiceGroup?.let { exportGroup ->
+                FileExportChoiceDialog(
+                    fileName = exportGroup.fileName,
+                    onDismissRequest = { activeExportChoiceGroup = null },
+                    onSaveToDevice = { exportFileResults(exportGroup.results, true) },
+                    onShareFile = { exportFileResults(exportGroup.results, false) }
+                )
+            }
+
+            activeExcelCellDetail?.let { info ->
+                UnifiedTextDetailDialog(
+                    info = TextDetailInfo(
+                        title = info.columnName,
+                        subtitle = "صف ${info.rowNumber}",
+                        text = info.fullText,
+                        query = info.query,
+                        searchFilter = uiState.searchFilter
+                    ),
+                    onDismissRequest = { activeExcelCellDetail = null },
+                    isDark = isDark
                 )
             }
 
@@ -1307,84 +1401,270 @@ fun SearchScreen(
                             }
                         }
 
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(bottom = 24.dp)
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
                         ) {
-                            items(
-                                items = groupedResults,
-                                key = { it.fileUri }
-                            ) { group ->
-                                val fileRecord = indexedFilesByUri[group.fileUri]
-                                val wsName = fileRecord?.let { workspacesById[it.workspaceId]?.name }
-                                val exportHandler: (List<SearchResult>, Boolean) -> Unit = { resultsToExport, saveToDevice ->
-                                    if (saveToDevice) {
-                                        startExcelSave(itemCount = resultsToExport.size) {
-                                            ExcelExporter.buildWorkbookForAllResults(resultsToExport)
-                                        }
-                                    } else {
-                                        startExcelShare(itemCount = resultsToExport.size) {
-                                            ExcelExporter.exportAllResultsToCache(context, resultsToExport)
+                            val availableTableWidth = maxWidth
+                            val tableColors = rememberExcelTableColors(isDark = isDark)
+                            val copyRowHandler: (String) -> Unit = remember(clipboardManager, coroutineScope, snackbarHostState) {
+                                { text ->
+                                    clipboardManager.setText(AnnotatedString(text))
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar("تم النسخ إلى الحافظة")
+                                    }
+                                }
+                            }
+
+                            val sheetRenderEntries = LinkedHashMap<String, Triple<ExcelSheetUiState, ExcelSheetResolvedRows, TableDimensions>>()
+                            groupedResults.forEach { group ->
+                                if (!group.isDocument && FileExpansionStateHelper.isExpanded(group.fileUri, collapsedFileUris)) {
+                                    key(group.fileUri) {
+                                        val visual = remember(group.fileName) { FileTypeHelper.getVisual(group.fileName) }
+                                        val sheetTables = fileSheetTables[group.fileUri].orEmpty()
+                                        sheetTables.forEach { sheetData ->
+                                            key(sheetData.sheetResetKey) {
+                                                val sheetState = remember(sheetData.sheetResetKey) {
+                                                    excelSheetStates.getOrPut(sheetData.sheetResetKey) { ExcelSheetUiState() }
+                                                }
+                                                val resolved = remember(
+                                                    sheetData,
+                                                    sheetState.sortFilterState,
+                                                    uiState.showAllRows,
+                                                    sheetState.isExpandedAll
+                                                ) {
+                                                    resolveExcelSheetRows(
+                                                        sheetData = sheetData,
+                                                        sortFilterState = sheetState.sortFilterState,
+                                                        showAllRows = uiState.showAllRows,
+                                                        isExpandedAll = sheetState.isExpandedAll
+                                                    )
+                                                }
+                                                val baseDims = rememberExcelSheetBaseDimensions(
+                                                    sheetData = sheetData,
+                                                    totalWidth = availableTableWidth,
+                                                    stretchSingleColumn = uiState.stretchSingleColumn
+                                                )
+
+                                                sheetState.openFilterColIdx?.let { activeCol ->
+                                                    val colTitle = sheetData.sheetHeaders.getOrNull(activeCol)?.takeIf { it.isNotBlank() }
+                                                        ?: "عمود ${activeCol + 1}"
+                                                    ColumnSortFilterDialog(
+                                                        colIndex = activeCol,
+                                                        colTitle = colTitle,
+                                                        rawResults = sheetData.rawSortedResults,
+                                                        sortFilterState = sheetState.sortFilterState,
+                                                        accentColor = visual.color,
+                                                        onApplyState = { nextState ->
+                                                            sheetState.sortFilterState = nextState
+                                                            sheetState.openFilterColIdx = null
+                                                            onClearSelection()
+                                                        },
+                                                        onDismiss = { sheetState.openFilterColIdx = null }
+                                                    )
+                                                }
+
+                                                sheetRenderEntries[sheetData.sheetResetKey] = Triple(sheetState, resolved, baseDims)
+                                            }
                                         }
                                     }
                                 }
+                            }
 
-                                val isCardExpanded = FileExpansionStateHelper.isExpanded(group.fileUri, collapsedFileUris)
-                                val onToggleCardExpanded: () -> Unit = {
-                                    collapsedFileUris = FileExpansionStateHelper.toggleFile(group.fileUri, collapsedFileUris)
-                                }
+                            LazyColumn(
+                                state = resultsListState,
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.Top,
+                                contentPadding = PaddingValues(bottom = 24.dp)
+                            ) {
+                                groupedResults.forEachIndexed { groupIndex, group ->
+                                    val fileRecord = indexedFilesByUri[group.fileUri]
+                                    val wsName = fileRecord?.let { workspacesById[it.workspaceId]?.name }
+                                    val isCardExpanded = FileExpansionStateHelper.isExpanded(group.fileUri, collapsedFileUris)
+                                    val onToggleCardExpanded: () -> Unit = {
+                                        collapsedFileUris = FileExpansionStateHelper.toggleFile(group.fileUri, collapsedFileUris)
+                                    }
 
-                                if (group.isDocument) {
-                                    // Grouped Card for Word (.docx) & PDF (.pdf) (Edge-to-Edge matching Excel)
-                                    WordPdfGroupedCard(
-                                        group = group,
-                                        onOpenFile = { onOpenFile(group.fileUri) },
-                                        isDark = isDark,
-                                        showAllRows = uiState.showAllRows,
-                                        selectionState = uiState.selectionState,
-                                        onToggleRowSelection = onToggleRowSelection,
-                                        onExportFileResults = exportHandler,
-                                        fileRecord = fileRecord,
-                                        workspaceName = wsName,
-                                        searchFilter = uiState.searchFilter,
-                                        isExpanded = isCardExpanded,
-                                        onToggleExpanded = onToggleCardExpanded,
-                                        onCopySnippet = { text ->
-                                            clipboardManager.setText(AnnotatedString(text))
-                                            coroutineScope.launch {
-                                                snackbarHostState.showSnackbar("تم نسخ الفقرة إلى الحافظة")
+                                    if (group.isDocument) {
+                                        item(
+                                            key = "doc_${group.fileUri}",
+                                            contentType = "doc_card"
+                                        ) {
+                                            WordPdfGroupedCard(
+                                                group = group,
+                                                onOpenFile = { onOpenFile(group.fileUri) },
+                                                isDark = isDark,
+                                                showAllRows = uiState.showAllRows,
+                                                selectionState = uiState.selectionState,
+                                                onToggleRowSelection = onToggleRowSelection,
+                                                onExportFileResults = exportFileResults,
+                                                fileRecord = fileRecord,
+                                                workspaceName = wsName,
+                                                searchFilter = uiState.searchFilter,
+                                                isExpanded = isCardExpanded,
+                                                onToggleExpanded = onToggleCardExpanded,
+                                                onCopySnippet = { text ->
+                                                    clipboardManager.setText(AnnotatedString(text))
+                                                    coroutineScope.launch {
+                                                        snackbarHostState.showSnackbar("تم نسخ الفقرة إلى الحافظة")
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        item(
+                                            key = "excel_top_${group.fileUri}",
+                                            contentType = "excel_top"
+                                        ) {
+                                            val visual = remember(group.fileName) { FileTypeHelper.getVisual(group.fileName) }
+                                            ExcelFileTopBar(
+                                                fileName = group.fileName,
+                                                matchesCount = group.results.size,
+                                                visual = visual,
+                                                isDark = isDark,
+                                                isExpanded = isCardExpanded,
+                                                colors = tableColors,
+                                                onToggleExpanded = onToggleCardExpanded,
+                                                onOpenFile = { onOpenFile(group.fileUri) },
+                                                onExportToExcel = { activeExportChoiceGroup = group },
+                                                onShowDetails = { activeFileDetailsGroup = group }
+                                            )
+                                        }
+
+                                        if (isCardExpanded) {
+                                            val sheetTables = fileSheetTables[group.fileUri].orEmpty()
+                                            sheetTables.forEach { sheetData ->
+                                                val sheetKey = sheetData.sheetResetKey
+                                                val entry = sheetRenderEntries[sheetKey]
+                                                if (entry != null) {
+                                                    val (sheetState, resolved, baseDims) = entry
+
+                                                    if (sheetTables.size > 1 || sheetData.sheetName != "ورقة 1") {
+                                                        item(
+                                                            key = "excel_strip_$sheetKey",
+                                                            contentType = "excel_strip"
+                                                        ) {
+                                                            val visual = remember(group.fileName) { FileTypeHelper.getVisual(group.fileName) }
+                                                            ExcelSheetStrip(
+                                                                sheetName = sheetData.sheetName,
+                                                                visual = visual,
+                                                                colors = tableColors
+                                                            )
+                                                        }
+                                                    }
+
+                                                    stickyHeader(
+                                                        key = "excel_col_hdr_$sheetKey",
+                                                        contentType = "excel_col_hdr"
+                                                    ) {
+                                                        val visual = remember(group.fileName) { FileTypeHelper.getVisual(group.fileName) }
+                                                        val dims = remember(baseDims, sheetState.customColumnWidths) {
+                                                            TableLayoutCalculator.applyCustomColumnWidths(baseDims, sheetState.customColumnWidths)
+                                                        }
+                                                        ExcelTableColumnHeaderRow(
+                                                            group = group,
+                                                            sheetData = sheetData,
+                                                            displayedResults = resolved.displayedResults,
+                                                            sortedResults = resolved.sortedResults,
+                                                            dims = dims,
+                                                            visual = visual,
+                                                            colors = tableColors,
+                                                            sheetState = sheetState,
+                                                            verticalCopyFormat = uiState.verticalCopyFormat,
+                                                            onCopyRow = copyRowHandler,
+                                                            onSelectFileRows = onAddRowsToSelection
+                                                        )
+                                                    }
+
+                                                    if (resolved.displayedResults.isEmpty() && sheetState.sortFilterState.hasActiveConstraints()) {
+                                                        item(
+                                                            key = "excel_empty_$sheetKey",
+                                                            contentType = "excel_empty"
+                                                        ) {
+                                                            val visual = remember(group.fileName) { FileTypeHelper.getVisual(group.fileName) }
+                                                            ExcelTableEmptyFilterBanner(
+                                                                visual = visual,
+                                                                colors = tableColors,
+                                                                onResetFilter = {
+                                                                    sheetState.sortFilterState = TableSortFilterState()
+                                                                    onClearSelection()
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+
+                                                    items(
+                                                        count = resolved.displayedResults.size,
+                                                        key = { idx -> "excel_row_${sheetKey}_$idx" },
+                                                        contentType = { "excel_row" }
+                                                    ) { idx ->
+                                                        val result = resolved.displayedResults[idx]
+                                                        val dims = remember(baseDims, sheetState.customColumnWidths) {
+                                                            TableLayoutCalculator.applyCustomColumnWidths(baseDims, sheetState.customColumnWidths)
+                                                        }
+                                                        ExcelTableDataRow(
+                                                            group = group,
+                                                            sheetName = sheetData.sheetName,
+                                                            sheetHeaders = sheetData.sheetHeaders,
+                                                            maxCols = sheetData.maxCols,
+                                                            rowIndex = idx,
+                                                            result = result,
+                                                            dims = dims,
+                                                            colors = tableColors,
+                                                            isDark = isDark,
+                                                            hScroll = sheetState.hScroll,
+                                                            verticalCopyFormat = uiState.verticalCopyFormat,
+                                                            expandFullCellText = uiState.expandFullCellText,
+                                                            selectionState = uiState.selectionState,
+                                                            searchFilter = uiState.searchFilter,
+                                                            isMenuExpanded = sheetState.menuExpandedRowIndex == idx,
+                                                            onOpenRowMenu = { sheetState.menuExpandedRowIndex = idx },
+                                                            onDismissRowMenu = { sheetState.menuExpandedRowIndex = null },
+                                                            onCopyRow = copyRowHandler,
+                                                            onViewRecord = { activeRecordDetail = it },
+                                                            onToggleRowSelection = onToggleRowSelection,
+                                                            onToggleCellSelection = onToggleCellSelection,
+                                                            onCellDetailClick = { activeExcelCellDetail = it }
+                                                        )
+                                                    }
+
+                                                    item(
+                                                        key = "excel_footer_$sheetKey",
+                                                        contentType = "excel_footer"
+                                                    ) {
+                                                        ExcelTableSheetFooter(
+                                                            showExpandMore = !uiState.showAllRows && resolved.remainingRowsCount > 0,
+                                                            remainingRowsCount = resolved.remainingRowsCount,
+                                                            colors = tableColors,
+                                                            onExpandMore = { sheetState.isExpandedAll = true }
+                                                        )
+                                                    }
+
+                                                    stickyHeader(
+                                                        key = "excel_end_$sheetKey",
+                                                        contentType = "excel_end_sentinel"
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .height(1.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
-                                    )
-                                } else {
-                                    // Flat data table replica (Edge-to-Edge)
-                                    OfficialExcelTableCard(
-                                        group = group,
-                                        isDark = isDark,
-                                        stretchSingleColumn = uiState.stretchSingleColumn,
-                                        showAllRows = uiState.showAllRows,
-                                        verticalCopyFormat = uiState.verticalCopyFormat,
-                                        expandFullCellText = uiState.expandFullCellText,
-                                        selectionState = uiState.selectionState,
-                                        onToggleRowSelection = onToggleRowSelection,
-                                        onToggleCellSelection = onToggleCellSelection,
-                                        onSelectFileRows = onAddRowsToSelection,
-                                        onExportFileResults = exportHandler,
-                                        fileRecord = fileRecord,
-                                        workspaceName = wsName,
-                                        searchFilter = uiState.searchFilter,
-                                        isExpanded = isCardExpanded,
-                                        onToggleExpanded = onToggleCardExpanded,
-                                        onOpenFile = { onOpenFile(group.fileUri) },
-                                        onViewRecord = { activeRecordDetail = it },
-                                        onCopyRow = { text ->
-                                            clipboardManager.setText(AnnotatedString(text))
-                                            coroutineScope.launch {
-                                                snackbarHostState.showSnackbar("تم النسخ إلى الحافظة")
-                                            }
+                                    }
+
+                                    if (groupIndex < groupedResults.lastIndex) {
+                                        item(
+                                            key = "file_gap_${group.fileUri}",
+                                            contentType = "file_gap"
+                                        ) {
+                                            val gapHeight = if (!group.isDocument && isCardExpanded) 15.dp else 16.dp
+                                            Spacer(modifier = Modifier.height(gapHeight))
                                         }
-                                    )
+                                    }
                                 }
                             }
                         }

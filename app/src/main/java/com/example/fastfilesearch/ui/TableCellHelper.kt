@@ -123,11 +123,11 @@ object TableCellHelper {
     }
 
     /**
-     * Returns true if the file is a Word (.docx) or PDF (.pdf) document.
+     * Returns true if the file is a Word (.docx / .doc) or PDF (.pdf) document.
      */
     fun isDocumentType(fileName: String): Boolean {
         val ext = FileParserDispatcher.getExtension(fileName)
-        return ext == "docx" || ext == "pdf"
+        return ext == "docx" || ext == "doc" || ext == "pdf"
     }
 
     /**

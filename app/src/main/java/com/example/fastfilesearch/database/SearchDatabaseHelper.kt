@@ -24,8 +24,8 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
     companion object {
         private const val TAG = "SearchDatabaseHelper"
         private const val DATABASE_NAME = "fast_file_search.db"
-        // Upgraded to version 4 for Multi-Workspaces support and differential indexing
-        private const val DATABASE_VERSION = 4
+        // Version 5: Re-queue .csv / text files for tabular CSV + Windows-1256 re-indexing without losing workspaces
+        private const val DATABASE_VERSION = 5
 
         const val TABLE_WORKSPACES = "workspaces"
         const val COL_WS_ID = "id"
@@ -83,6 +83,26 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         Log.i(TAG, "Upgrading database from $oldVersion to $newVersion")
+        if (oldVersion == 4 && newVersion >= 5) {
+            try {
+                // Preserve workspaces and Excel/Access/PDF caches; invalidate .csv & plain text stamps
+                // so next sync re-parses CSV tables and Windows-1256 encodings automatically.
+                db.execSQL(
+                    """
+                    UPDATE $TABLE_FILES
+                    SET $COL_LAST_MODIFIED = 0, $COL_FILE_SIZE = -1
+                    WHERE LOWER($COL_FILE_NAME) LIKE '%.csv'
+                       OR LOWER($COL_FILE_NAME) LIKE '%.txt'
+                       OR LOWER($COL_FILE_NAME) LIKE '%.log'
+                       OR LOWER($COL_FILE_NAME) LIKE '%.md'
+                       OR LOWER($COL_FILE_NAME) LIKE '%.json'
+                    """.trimIndent()
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed selective migration 4 -> 5", e)
+            }
+            return
+        }
         try {
             db.execSQL("DROP TABLE IF EXISTS $TABLE_WORKSPACES")
             db.execSQL("DROP TABLE IF EXISTS $TABLE_FILES")

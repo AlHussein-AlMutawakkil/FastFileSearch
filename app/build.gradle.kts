@@ -22,8 +22,8 @@ android {
         applicationId = "com.example.fastfilesearch"
         minSdk = 26
         targetSdk = 37
-        versionCode = 500
-        versionName = "5.0.0"
+        versionCode = 600
+        versionName = "6.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -92,6 +92,7 @@ dependencies {
     implementation(libs.jxl)
     implementation(libs.pdfbox.android)
     implementation("org.apache.poi:poi-ooxml:5.2.5")
+    implementation(libs.poi.scratchpad)
     implementation(libs.jackcess)
 
     testImplementation(libs.junit)
