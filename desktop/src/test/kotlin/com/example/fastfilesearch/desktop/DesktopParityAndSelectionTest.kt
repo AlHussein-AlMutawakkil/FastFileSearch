@@ -52,7 +52,9 @@ import com.example.fastfilesearch.desktop.ui.DesktopSearchScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSettingsScreen
 import com.example.fastfilesearch.desktop.ui.DesktopTableCellHelper
 import com.example.fastfilesearch.desktop.ui.DesktopTableSortFilterHelper
+import com.example.fastfilesearch.desktop.ui.DesktopWorkspaceDropHelper
 import com.example.fastfilesearch.desktop.ui.DesktopWorkspacesScreen
+import com.example.fastfilesearch.desktop.ui.WindowsNativeFolderPicker
 import com.example.fastfilesearch.desktop.ui.unclippedBoundsInRoot
 import com.example.fastfilesearch.desktop.ui.FluentToggleSwitch
 import com.example.fastfilesearch.desktop.ui.LocalDesktopColors
@@ -1505,6 +1507,80 @@ class DesktopParityAndSelectionTest {
                 DesktopLockScreen(
                     lockManager = lockManager,
                     onUnlocked = {}
+                )
+            }
+        }.use { scene ->
+            scene.render(10_000_000L)
+        }
+    }
+
+    @Test
+    fun testWindowsNativeFolderPickerAvailabilityOnWindows() {
+        if (WindowsNativeFolderPicker.isWindows()) {
+            assertTrue(
+                "Windows IFileOpenDialog COM instantiation should succeed",
+                WindowsNativeFolderPicker.probeDialogAvailability()
+            )
+        }
+    }
+
+    @Test
+    fun testWorkspaceDragDropExtractionAndClassification() {
+        val dirExisting = tempFolder.newFolder("existing_ws")
+        val dirNewA = tempFolder.newFolder("new_ws_a")
+        val dirNewB = tempFolder.newFolder("new_ws_b")
+        val regularFile = tempFolder.newFile("sample.xlsx")
+        val nonExistent = java.io.File(tempFolder.root, "does_not_exist_dir")
+
+        val fileTransferable = object : java.awt.datatransfer.Transferable {
+            override fun getTransferDataFlavors(): Array<java.awt.datatransfer.DataFlavor> =
+                arrayOf(java.awt.datatransfer.DataFlavor.javaFileListFlavor)
+
+            override fun isDataFlavorSupported(flavor: java.awt.datatransfer.DataFlavor?): Boolean =
+                flavor == java.awt.datatransfer.DataFlavor.javaFileListFlavor
+
+            override fun getTransferData(flavor: java.awt.datatransfer.DataFlavor?): Any {
+                return listOf(dirNewA, dirNewA, regularFile, dirExisting)
+            }
+        }
+        val textTransferable = java.awt.datatransfer.StringSelection("not a folder")
+
+        val extracted = DesktopWorkspaceDropHelper.extractDroppedFiles(fileTransferable)
+        assertEquals(3, extracted.size)
+        assertTrue(DesktopWorkspaceDropHelper.extractDroppedFiles(textTransferable).isEmpty())
+
+        val existingWorkspaces = listOf(
+            Workspace(id = "ws-1", name = dirExisting.name, path = dirExisting.absolutePath, addedAt = 1L)
+        )
+        val classification = DesktopWorkspaceDropHelper.classifyDroppedEntries(
+            droppedFiles = listOf(dirExisting, dirNewA, dirNewA, dirNewB, regularFile, nonExistent),
+            existingWorkspaces = existingWorkspaces
+        )
+
+        assertEquals(2, classification.validNewFolders.size)
+        assertEquals(listOf(dirNewA, dirNewB), classification.validNewFolders)
+        assertEquals(listOf(dirExisting), classification.alreadyAddedFolders)
+        assertEquals(listOf(regularFile), classification.nonDirectoryFiles)
+
+        ImageComposeScene(
+            width = 960,
+            height = 600,
+            density = Density(1f),
+            layoutDirection = LayoutDirection.Rtl
+        ) {
+            ProvideDesktopTheme(isDark = false) {
+                DesktopWorkspacesScreen(
+                    workspaces = emptyList(),
+                    activeWorkspaceId = null,
+                    indexProgress = IndexProgress(),
+                    filesCount = 0,
+                    segmentsCount = 0,
+                    statusBanner = null,
+                    onAddFolderClick = {},
+                    onDropFolders = {},
+                    onDeleteWorkspace = {},
+                    onRefreshIndex = {},
+                    onCancelIndexing = {}
                 )
             }
         }.use { scene ->

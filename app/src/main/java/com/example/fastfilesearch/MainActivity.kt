@@ -1,8 +1,10 @@
 package com.example.fastfilesearch
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -41,7 +43,10 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         lockManager = AppLockManager.getInstance(this)
         licenseManager = LicenseManager.getInstance(this)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.parseColor("#F5F6F8"), android.graphics.Color.BLACK)
+        )
 
         handleIntent(intent)
 
@@ -64,6 +69,29 @@ class MainActivity : FragmentActivity() {
             val insetsController = WindowCompat.getInsetsController(window, window.decorView)
             insetsController.isAppearanceLightStatusBars = !isDark
             insetsController.isAppearanceLightNavigationBars = !isDark
+
+            LaunchedEffect(isDark) {
+                val navColor = if (isDark) {
+                    android.graphics.Color.BLACK
+                } else {
+                    android.graphics.Color.parseColor("#F5F6F8")
+                }
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = navColor
+
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(android.graphics.Color.BLACK)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.parseColor("#F5F6F8"), android.graphics.Color.parseColor("#F5F6F8"))
+                    }
+                )
+            }
 
             FastFileSearchTheme(darkTheme = isDark) {
                 ProvideAppDesignTokens(isDark = isDark) {

@@ -68,6 +68,7 @@ import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.Toolkit
+import java.awt.Window
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.io.File
@@ -618,14 +619,22 @@ object DesktopSystemActions {
         }
     }
 
-    fun pickFolder(initialDir: File? = null): File? {
+    fun pickFolder(initialDir: File? = null, ownerWindow: Window? = null): File? {
+        val nativeResult = WindowsNativeFolderPicker.pickFolder(
+            title = "اختر مجلداً للفهرسة",
+            initialDir = initialDir,
+            ownerWindow = ownerWindow
+        )
+        if (nativeResult.isSuccess) {
+            return nativeResult.getOrNull()
+        }
         return try {
             val chooser = JFileChooser(initialDir).apply {
                 dialogTitle = "اختر مجلداً للفهرسة"
                 fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
                 isAcceptAllFileFilterUsed = false
             }
-            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+            if (chooser.showOpenDialog(ownerWindow) == JFileChooser.APPROVE_OPTION) {
                 chooser.selectedFile
             } else {
                 null

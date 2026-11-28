@@ -21,6 +21,8 @@ dependencies {
     implementation(libs.poi.scratchpad)
     implementation(libs.pdfbox.jvm)
     implementation(libs.jackcess)
+    implementation(libs.jna)
+    implementation(libs.jna.platform)
 
     testImplementation(libs.junit)
 }
@@ -34,12 +36,12 @@ compose.desktop {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "SafeSearch"
             packageVersion = "6.0.0"
-            description = "بحث آمن - محرك بحث ومفهرس ملفات محلي لسطح المكتب"
+            description = "SafeSearch - Local File Search and Indexer"
             vendor = "FastFileSearch"
             includeAllModules = true
 
             windows {
-                menuGroup = "بحث آمن"
+                menuGroup = "SafeSearch"
                 shortcut = true
                 perUserInstall = true
                 upgradeUuid = "8f4b2a9d-3e1c-4c7f-9b2a-5d6e7f8a9b0c"

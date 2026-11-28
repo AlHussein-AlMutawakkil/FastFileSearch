@@ -86,6 +86,7 @@ import com.example.fastfilesearch.desktop.ui.DesktopLockScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSearchScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSettingsScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSystemActions
+import com.example.fastfilesearch.desktop.ui.DesktopWorkspaceDropHelper
 import com.example.fastfilesearch.desktop.ui.DesktopWorkspacesScreen
 import com.example.fastfilesearch.desktop.ui.FluentTooltip
 import com.example.fastfilesearch.desktop.ui.LocalDesktopColors
@@ -97,6 +98,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Dimension
+import java.awt.Window
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
@@ -133,13 +135,13 @@ fun main() {
             state = windowState
         ) {
             window.minimumSize = Dimension(640, 560)
-            SafeSearchDesktopApp()
+            SafeSearchDesktopApp(ownerWindow = window)
         }
     }
 }
 
 @Composable
-private fun SafeSearchDesktopApp() {
+private fun SafeSearchDesktopApp(ownerWindow: Window? = null) {
     val appLockManager = remember { DesktopAppLockManager() }
     val searchEngine = remember { DesktopSearchEngine() }
 
@@ -189,6 +191,7 @@ private fun SafeSearchDesktopApp() {
             )
         } else {
             DesktopMainShell(
+                ownerWindow = ownerWindow,
                 appLockManager = appLockManager,
                 searchEngine = searchEngine,
                 themeMode = themeMode,
@@ -252,6 +255,7 @@ private fun SafeSearchDesktopApp() {
 
 @Composable
 private fun DesktopMainShell(
+    ownerWindow: Window?,
     appLockManager: DesktopAppLockManager,
     searchEngine: DesktopSearchEngine,
     themeMode: String,
@@ -287,6 +291,7 @@ private fun DesktopMainShell(
     var indexProgress by remember { mutableStateOf(IndexProgress()) }
     var indexingJob by remember { mutableStateOf<Job?>(null) }
     var workspaceBanner by remember { mutableStateOf<String?>(null) }
+    var isPickingFolder by remember { mutableStateOf(false) }
 
     var indexedTypeCounts by remember { mutableStateOf(searchEngine.getIndexedTypeCounts(activeWorkspaceId)) }
     var searchQuery by remember { mutableStateOf("") }
@@ -522,7 +527,7 @@ private fun DesktopMainShell(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = "الإصدار المكتبي — ويندوز",
+                                    text = "الإصدار المكتبي",
                                     fontSize = 11.sp,
                                     color = colors.textSecondary,
                                     maxLines = 1
@@ -684,12 +689,62 @@ private fun DesktopMainShell(
                                 refreshMetadata()
                             },
                             onAddFolderClick = {
-                                val picked = DesktopSystemActions.pickFolder()
-                                if (picked != null && picked.isDirectory) {
-                                    val added = searchEngine.addWorkspace(picked)
-                                    refreshMetadata()
-                                    workspaceBanner = "تمت إضافة المجلد «${added.name}» وبدأت الفهرسة..."
-                                    startIndexing(listOf(added), silentIfUnchanged = false)
+                                if (!isPickingFolder && !indexProgress.isIndexing) {
+                                    isPickingFolder = true
+                                    scope.launch {
+                                        try {
+                                            val picked = withContext(Dispatchers.IO) {
+                                                DesktopSystemActions.pickFolder(ownerWindow = ownerWindow)
+                                            }
+                                            if (picked != null && picked.isDirectory) {
+                                                val classification = DesktopWorkspaceDropHelper.classifyDroppedEntries(
+                                                    listOf(picked),
+                                                    workspaces
+                                                )
+                                                val added = searchEngine.addWorkspace(picked)
+                                                refreshMetadata()
+                                                if (classification.alreadyAddedFolders.isNotEmpty()) {
+                                                    workspaceBanner = "المجلد «${added.name}» مضاف مسبقاً؛ جارٍ تحديث الفهرس..."
+                                                } else {
+                                                    workspaceBanner = "تمت إضافة المجلد «${added.name}» وبدأت الفهرسة..."
+                                                }
+                                                startIndexing(listOf(added), silentIfUnchanged = false)
+                                            }
+                                        } finally {
+                                            isPickingFolder = false
+                                        }
+                                    }
+                                }
+                            },
+                            onDropFolders = { droppedFiles ->
+                                if (indexProgress.isIndexing) {
+                                    workspaceBanner = "يرجى انتظار اكتمال الفهرسة الحالية قبل إضافة مجلدات جديدة."
+                                } else {
+                                    val classification = DesktopWorkspaceDropHelper.classifyDroppedEntries(
+                                        droppedFiles,
+                                        workspaces
+                                    )
+                                    when {
+                                        classification.validNewFolders.isNotEmpty() -> {
+                                            val addedList = classification.validNewFolders.map { dir ->
+                                                searchEngine.addWorkspace(dir)
+                                            }
+                                            refreshMetadata()
+                                            workspaceBanner = if (addedList.size == 1) {
+                                                "تمت إضافة المجلد «${addedList.first().name}» وبدأت الفهرسة..."
+                                            } else {
+                                                "تمت إضافة ${addedList.size} مجلدات وبدأت الفهرسة..."
+                                            }
+                                            startIndexing(addedList, silentIfUnchanged = false)
+                                        }
+                                        classification.alreadyAddedFolders.isNotEmpty() -> {
+                                            val first = classification.alreadyAddedFolders.first()
+                                            workspaceBanner = "المجلد «${first.name}» مضاف مسبقاً في الفهرس."
+                                        }
+                                        classification.nonDirectoryFiles.isNotEmpty() -> {
+                                            workspaceBanner = "يرجى سحب مجلد وليس ملفاً لإضافته إلى الفهرس."
+                                        }
+                                    }
                                 }
                             },
                             onRenameWorkspace = { ws, newName ->

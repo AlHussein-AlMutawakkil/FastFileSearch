@@ -1,8 +1,10 @@
 package com.example.fastfilesearch.desktop.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,10 +38,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,9 +59,79 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.fastfilesearch.desktop.model.IndexProgress
 import com.example.fastfilesearch.desktop.model.Workspace
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
+import java.io.File
+import java.net.URI
 
+internal data class DroppedFoldersClassification(
+    val validNewFolders: List<File>,
+    val alreadyAddedFolders: List<File>,
+    val nonDirectoryFiles: List<File>
+)
+
+internal object DesktopWorkspaceDropHelper {
+    fun extractDroppedFiles(transferable: Transferable?): List<File> {
+        if (transferable == null) return emptyList()
+        return try {
+            if (transferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                val raw = transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<*>
+                raw?.mapNotNull { it as? File }?.distinctBy { canonicalOrAbsolutePath(it) }.orEmpty()
+            } else {
+                emptyList()
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun classifyDroppedEntries(
+        droppedFiles: List<File>,
+        existingWorkspaces: List<Workspace>
+    ): DroppedFoldersClassification {
+        val existingPaths = existingWorkspaces
+            .map { canonicalOrAbsolutePath(File(it.path)).lowercase() }
+            .toSet()
+
+        val validNew = mutableListOf<File>()
+        val alreadyAdded = mutableListOf<File>()
+        val nonDirs = mutableListOf<File>()
+        val seenNewPaths = HashSet<String>()
+
+        for (entry in droppedFiles) {
+            if (!entry.exists()) continue
+            if (!entry.isDirectory) {
+                nonDirs.add(entry)
+                continue
+            }
+            val key = canonicalOrAbsolutePath(entry).lowercase()
+            if (key in existingPaths) {
+                alreadyAdded.add(entry)
+            } else if (seenNewPaths.add(key)) {
+                validNew.add(entry)
+            }
+        }
+
+        return DroppedFoldersClassification(
+            validNewFolders = validNew,
+            alreadyAddedFolders = alreadyAdded,
+            nonDirectoryFiles = nonDirs
+        )
+    }
+
+    private fun canonicalOrAbsolutePath(file: File): String {
+        return try {
+            file.canonicalPath
+        } catch (_: Throwable) {
+            file.absolutePath
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun DesktopWorkspacesScreen(
     workspaces: List<Workspace>,
@@ -61,17 +142,58 @@ fun DesktopWorkspacesScreen(
     statusBanner: String?,
     onSelectWorkspace: (String?) -> Unit = {},
     onAddFolderClick: () -> Unit,
+    onDropFolders: (List<File>) -> Unit = {},
     onRenameWorkspace: (Workspace, String) -> Unit = { _, _ -> },
     onDeleteWorkspace: (Workspace) -> Unit,
     onRefreshIndex: () -> Unit,
     onCancelIndexing: () -> Unit
 ) {
     val colors = LocalDesktopColors.current
+    val latestOnDropFolders by rememberUpdatedState(onDropFolders)
 
     var workspaceToRename by remember { mutableStateOf<Workspace?>(null) }
     var renameInput by remember { mutableStateOf("") }
     var workspaceToDelete by remember { mutableStateOf<Workspace?>(null) }
+    var isDraggingOver by remember { mutableStateOf(false) }
 
+    val dropTarget = remember {
+        object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) {
+                isDraggingOver = true
+            }
+
+            override fun onExited(event: DragAndDropEvent) {
+                isDraggingOver = false
+            }
+
+            override fun onEnded(event: DragAndDropEvent) {
+                isDraggingOver = false
+            }
+
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                isDraggingOver = false
+                val files = DesktopWorkspaceDropHelper.extractDroppedFiles(event.awtTransferable)
+                if (files.isEmpty()) return false
+                latestOnDropFolders(files)
+                return true
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .dragAndDropTarget(
+                shouldStartDragAndDrop = { event ->
+                    try {
+                        event.awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
+                    } catch (_: Throwable) {
+                        false
+                    }
+                },
+                target = dropTarget
+            )
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -195,7 +317,7 @@ fun DesktopWorkspacesScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "اضغط على «إضافة مجلد» لاختيار مجلد ملفات من جهازك.",
+                            text = "اضغط على «إضافة مجلد» أو اسحب مجلداً وأفلته هنا للفهرسة.",
                             fontSize = 13.sp,
                             color = colors.textSecondary
                         )
@@ -337,6 +459,61 @@ fun DesktopWorkspacesScreen(
                         }
                         HorizontalDivider(color = colors.divider, thickness = DesktopDesignTokens.DividerThickness)
                     }
+                }
+            }
+        }
+    }
+
+        if (isDraggingOver) {
+            val accentColor = if (indexProgress.isIndexing) colors.dangerText else colors.controlActiveBackground
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp)
+                    .clip(RoundedCornerShape(DesktopDesignTokens.CardCornerRadius))
+                    .background(colors.cardBackground.copy(alpha = 0.92f))
+                    .drawBehind {
+                        drawRoundRect(
+                            color = accentColor,
+                            cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                            style = Stroke(
+                                width = 2.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                            )
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CreateNewFolder,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(48.dp)
+                    )
+                    Text(
+                        text = if (indexProgress.isIndexing) {
+                            "يرجى انتظار اكتمال الفهرسة الحالية"
+                        } else {
+                            "أفلت المجلد هنا لإضافته وفهرسته"
+                        },
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = if (indexProgress.isIndexing) {
+                            "لا يمكن إضافة مجلدات جديدة أثناء الفهرسة."
+                        } else {
+                            "يمكنك سحب مجلد واحد أو عدة مجلدات معاً من مستكشف Windows."
+                        },
+                        fontSize = 13.sp,
+                        color = colors.textSecondary
+                    )
                 }
             }
         }

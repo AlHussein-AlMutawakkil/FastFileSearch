@@ -1096,7 +1096,6 @@ fun SearchScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .navigationBarsPadding()
             ) {
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -1476,7 +1475,7 @@ fun SearchScreen(
                                 state = resultsListState,
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.Top,
-                                contentPadding = PaddingValues(bottom = 24.dp)
+                                contentPadding = PaddingValues(bottom = 16.dp)
                             ) {
                                 groupedResults.forEachIndexed { groupIndex, group ->
                                     val fileRecord = indexedFilesByUri[group.fileUri]

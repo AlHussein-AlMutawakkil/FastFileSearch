@@ -16,6 +16,7 @@ pdfbox = "2.0.27.0"
 pdfboxJvm = "2.0.32"
 poi = "5.2.5"
 sqliteJdbc = "3.47.1.0"
+jna = "5.6.0"
 documentfile = "1.0.1"
 work = "2.10.0"
 biometric = "1.1.0"
@@ -55,6 +56,8 @@ pdfbox-jvm = { group = "org.apache.pdfbox", name = "pdfbox", version.ref = "pdfb
 poi-ooxml = { group = "org.apache.poi", name = "poi-ooxml", version.ref = "poi" }
 poi-scratchpad = { group = "org.apache.poi", name = "poi-scratchpad", version.ref = "poi" }
 sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
+jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
+jna-platform = { group = "net.java.dev.jna", name = "jna-platform", version.ref = "jna" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
