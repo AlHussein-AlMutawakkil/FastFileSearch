@@ -202,7 +202,7 @@ fun LicenseSettingsScreen(
 
                         item {
                             LicensePermissionRow(
-                                title = "قفل التطبيق بالبصمة",
+                                title = "قفل التطبيق بالمقاييس الحيوية",
                                 icon = Icons.Outlined.Lock,
                                 isEnabled = payload?.allowAppLock == true
                             )

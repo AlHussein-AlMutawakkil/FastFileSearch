@@ -3,7 +3,6 @@ package com.example.fastfilesearch.ui.security
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +61,8 @@ import androidx.fragment.app.FragmentActivity
 import com.example.fastfilesearch.R
 import com.example.fastfilesearch.security.AppLockManager
 import com.example.fastfilesearch.security.AppLockMode
+import com.example.fastfilesearch.security.LockCredentialHelper
+import com.example.fastfilesearch.security.LockCredentialType
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.AppPrimaryButton
 import com.example.fastfilesearch.ui.designsystem.LocalAppColors
@@ -86,9 +87,14 @@ fun LockScreen(
         val colors = LocalAppColors.current
 
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            val lockMode = lockManager.lockMode
+            val lockMode by lockManager.lockModeFlow.collectAsState()
+            val credentialType = lockMode.credentialType()
+
             var passcode by remember { mutableStateOf("") }
             var passwordVisible by remember { mutableStateOf(false) }
+            var pinCode by remember { mutableStateOf("") }
+            var patternPreviewNodes by remember { mutableStateOf<List<Int>>(emptyList()) }
+            var patternIsError by remember { mutableStateOf(false) }
             var errorMessage by remember { mutableStateOf<String?>(null) }
             var lockoutSeconds by remember { mutableIntStateOf(lockManager.getRemainingLockoutSeconds()) }
 
@@ -99,39 +105,64 @@ fun LockScreen(
                 }
             }
 
-            // Launch biometric automatically when screen appears
-            LaunchedEffect(Unit) {
-                if ((lockMode == AppLockMode.BIOMETRIC_ONLY || lockMode == AppLockMode.BOTH) &&
-                    AppLockManager.canAuthenticateBiometric(context) &&
-                    activity != null
-                ) {
-                    AppLockManager.showBiometricPrompt(
-                        activity = activity,
-                        onSuccess = {
-                            lockManager.unlock()
+            LaunchedEffect(patternIsError, patternPreviewNodes) {
+                if (patternIsError && patternPreviewNodes.isNotEmpty()) {
+                    delay(750L)
+                    patternIsError = false
+                    patternPreviewNodes = emptyList()
+                }
+            }
+
+            val requestBiometricUnlock: (Boolean) -> Unit = { reportUnavailable ->
+                if (activity != null) {
+                    if (AppLockManager.canAuthenticateBiometric(context)) {
+                        AppLockManager.showBiometricPrompt(
+                            activity = activity,
+                            onSuccess = {
+                                lockManager.unlock()
+                                onUnlock()
+                            },
+                            onError = { msg ->
+                                if (reportUnavailable) {
+                                    errorMessage = msg
+                                }
+                            }
+                        )
+                    } else if (lockMode == AppLockMode.BIOMETRIC_ONLY) {
+                        if (AppLockManager.canAuthenticateDeviceCredential(context)) {
+                            AppLockManager.showDeviceCredentialFallbackPrompt(
+                                activity = activity,
+                                onSuccess = {
+                                    lockManager.unlock()
+                                    onUnlock()
+                                },
+                                onError = { errorMessage = it }
+                            )
+                        } else {
+                            lockManager.setLockMode(AppLockMode.DISABLED)
                             onUnlock()
-                        },
-                        onError = { /* Keep screen and allow manual retry or passcode */ }
-                    )
+                        }
+                    } else if (reportUnavailable) {
+                        errorMessage = "المقاييس الحيوية غير متوفرة حالياً؛ استخدم وسيلة القفل البديلة"
+                    }
+                }
+            }
+
+            // Launch biometric automatically when screen appears
+            LaunchedEffect(lockMode) {
+                if (lockMode.usesBiometric()) {
+                    requestBiometricUnlock(false)
                 }
             }
 
             val triggerBiometric = {
-                if (activity != null && AppLockManager.canAuthenticateBiometric(context)) {
-                    AppLockManager.showBiometricPrompt(
-                        activity = activity,
-                        onSuccess = {
-                            lockManager.unlock()
-                            onUnlock()
-                        },
-                        onError = { errorMessage = it }
-                    )
-                }
+                requestBiometricUnlock(true)
             }
 
             val attemptPasscodeUnlock = {
                 if (lockoutSeconds == 0) {
                     if (lockManager.verifyPasscode(passcode)) {
+                        passcode = ""
                         errorMessage = null
                         onUnlock()
                     } else {
@@ -140,6 +171,26 @@ fun LockScreen(
                             "تم تجاوز عدد المحاولات. يرجى الانتظار $lockoutSeconds ثانية"
                         } else {
                             "كلمة المرور غير صحيحة"
+                        }
+                    }
+                }
+            }
+
+            val attemptPinUnlock = {
+                if (lockoutSeconds == 0) {
+                    if (!LockCredentialHelper.isValidPin(pinCode)) {
+                        errorMessage = "رقم PIN يجب أن يكون 4 أرقام على الأقل"
+                    } else if (lockManager.verifyPin(pinCode)) {
+                        pinCode = ""
+                        errorMessage = null
+                        onUnlock()
+                    } else {
+                        pinCode = ""
+                        lockoutSeconds = lockManager.getRemainingLockoutSeconds()
+                        errorMessage = if (lockoutSeconds > 0) {
+                            "تم تجاوز عدد المحاولات. يرجى الانتظار $lockoutSeconds ثانية"
+                        } else {
+                            "رقم PIN غير صحيح"
                         }
                     }
                 }
@@ -157,7 +208,6 @@ fun LockScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                // App Logo (no card/container background) and Title
                 Icon(
                     painter = painterResource(R.drawable.ic_app_logo),
                     contentDescription = "شعار التطبيق",
@@ -174,105 +224,171 @@ fun LockScreen(
                     color = colors.textPrimary
                 )
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
-                // Passcode Section (if PASSCODE_ONLY or BOTH)
-                if (lockMode == AppLockMode.PASSCODE_ONLY || lockMode == AppLockMode.BOTH) {
-                    // Password Input Field
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(AppDesignTokens.SubCardCornerRadius))
-                            .background(colors.cardBackground)
-                            .border(
-                                width = 1.dp,
-                                color = if (errorMessage != null) colors.textPrimary else colors.divider,
-                                shape = RoundedCornerShape(AppDesignTokens.SubCardCornerRadius)
-                            )
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            BasicTextField(
-                                value = passcode,
-                                onValueChange = {
-                                    passcode = it
-                                    errorMessage = null
-                                },
-                                singleLine = true,
-                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Password,
-                                    imeAction = ImeAction.Done
-                                ),
-                                keyboardActions = KeyboardActions(onDone = { attemptPasscodeUnlock() }),
-                                textStyle = TextStyle(
-                                    color = colors.textPrimary,
-                                    fontSize = 16.sp,
-                                    textAlign = TextAlign.Start
-                                ),
-                                cursorBrush = SolidColor(colors.textPrimary),
-                                enabled = lockoutSeconds == 0,
-                                modifier = Modifier.weight(1f),
-                                decorationBox = { innerTextField ->
-                                    if (passcode.isEmpty()) {
-                                        Text(
-                                            text = "أدخل كلمة المرور",
-                                            color = colors.textSecondary.copy(alpha = 0.6f),
-                                            fontSize = 16.sp
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            )
-
-                            IconButton(
-                                onClick = { passwordVisible = !passwordVisible },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = if (passwordVisible) "إخفاء" else "إظهار",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(20.dp)
+                when (credentialType) {
+                    LockCredentialType.PASSWORD -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(AppDesignTokens.SubCardCornerRadius))
+                                .background(colors.cardBackground)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (errorMessage != null) colors.textPrimary else colors.divider,
+                                    shape = RoundedCornerShape(AppDesignTokens.SubCardCornerRadius)
                                 )
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BasicTextField(
+                                    value = passcode,
+                                    onValueChange = {
+                                        passcode = it
+                                        errorMessage = null
+                                    },
+                                    singleLine = true,
+                                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { attemptPasscodeUnlock() }),
+                                    textStyle = TextStyle(
+                                        color = colors.textPrimary,
+                                        fontSize = 16.sp,
+                                        textAlign = TextAlign.Start
+                                    ),
+                                    cursorBrush = SolidColor(colors.textPrimary),
+                                    enabled = lockoutSeconds == 0,
+                                    modifier = Modifier.weight(1f),
+                                    decorationBox = { innerTextField ->
+                                        if (passcode.isEmpty()) {
+                                            Text(
+                                                text = "أدخل كلمة المرور",
+                                                color = colors.textSecondary.copy(alpha = 0.6f),
+                                                fontSize = 16.sp
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                )
+
+                                IconButton(
+                                    onClick = { passwordVisible = !passwordVisible },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = if (passwordVisible) "إخفاء" else "إظهار",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    if (lockoutSeconds > 0) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "المحاولات مقيدة. يرجى الانتظار $lockoutSeconds ثانية",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center
+                        LockStatusFeedbackText(
+                            lockoutSeconds = lockoutSeconds,
+                            errorMessage = errorMessage
                         )
-                    } else if (errorMessage != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = errorMessage ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        AppPrimaryButton(
+                            text = "فتح التطبيق",
+                            onClick = { attemptPasscodeUnlock() },
+                            enabled = passcode.isNotBlank() && lockoutSeconds == 0,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    LockCredentialType.PIN -> {
+                        Text(
+                            text = "أدخل رقم PIN",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
 
-                    AppPrimaryButton(
-                        text = "فتح التطبيق",
-                        onClick = { attemptPasscodeUnlock() },
-                        enabled = passcode.isNotBlank() && lockoutSeconds == 0,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        PinCodeEntrySection(
+                            pin = pinCode,
+                            onPinChange = {
+                                pinCode = it
+                                errorMessage = null
+                            },
+                            onSubmit = { attemptPinUnlock() },
+                            enabled = lockoutSeconds == 0,
+                            isError = errorMessage != null || lockoutSeconds > 0
+                        )
+
+                        LockStatusFeedbackText(
+                            lockoutSeconds = lockoutSeconds,
+                            errorMessage = errorMessage
+                        )
+                    }
+
+                    LockCredentialType.PATTERN -> {
+                        Text(
+                            text = "ارسم النمط لفتح التطبيق",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+
+                        LockStatusFeedbackText(
+                            lockoutSeconds = lockoutSeconds,
+                            errorMessage = errorMessage
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        PatternLockCanvas(
+                            modifier = Modifier.size(252.dp),
+                            enabled = lockoutSeconds == 0,
+                            isError = patternIsError,
+                            previewNodes = patternPreviewNodes,
+                            onPatternChanged = {
+                                errorMessage = null
+                                patternIsError = false
+                                patternPreviewNodes = emptyList()
+                            },
+                            onPatternComplete = { nodes ->
+                                if (lockoutSeconds == 0) {
+                                    if (!LockCredentialHelper.isValidPattern(nodes)) {
+                                        patternPreviewNodes = nodes
+                                        patternIsError = true
+                                        errorMessage = "النمط قصير جداً (4 نقاط على الأقل)"
+                                    } else if (lockManager.verifyPattern(nodes)) {
+                                        errorMessage = null
+                                        patternIsError = false
+                                        patternPreviewNodes = emptyList()
+                                        onUnlock()
+                                    } else {
+                                        patternPreviewNodes = nodes
+                                        patternIsError = true
+                                        lockoutSeconds = lockManager.getRemainingLockoutSeconds()
+                                        errorMessage = if (lockoutSeconds > 0) {
+                                            "تم تجاوز عدد المحاولات. يرجى الانتظار $lockoutSeconds ثانية"
+                                        } else {
+                                            "النمط غير صحيح"
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    LockCredentialType.NONE -> Unit
                 }
 
-                // Biometric Icon Only (no button frame, no text)
-                if (lockMode == AppLockMode.BIOMETRIC_ONLY || lockMode == AppLockMode.BOTH) {
-                    Spacer(modifier = Modifier.height(24.dp))
+                if (lockMode.usesBiometric()) {
+                    Spacer(modifier = Modifier.height(22.dp))
 
                     IconButton(
                         onClick = triggerBiometric,
@@ -280,7 +396,7 @@ fun LockScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Fingerprint,
-                            contentDescription = "فتح بالبصمة",
+                            contentDescription = "فتح بالمقاييس الحيوية",
                             tint = colors.textPrimary,
                             modifier = Modifier.size(42.dp)
                         )
@@ -288,5 +404,30 @@ fun LockScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LockStatusFeedbackText(
+    lockoutSeconds: Int,
+    errorMessage: String?
+) {
+    val colors = LocalAppColors.current
+    if (lockoutSeconds > 0) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "المحاولات مقيدة. يرجى الانتظار $lockoutSeconds ثانية",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center
+        )
+    } else if (errorMessage != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = errorMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textSecondary,
+            textAlign = TextAlign.Center
+        )
     }
 }

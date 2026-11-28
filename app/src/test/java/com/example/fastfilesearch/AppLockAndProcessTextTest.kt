@@ -3,6 +3,8 @@ package com.example.fastfilesearch
 import com.example.fastfilesearch.security.AppLockMode
 import com.example.fastfilesearch.security.AutoLockTimeout
 import com.example.fastfilesearch.security.CryptoHelper
+import com.example.fastfilesearch.security.LockCredentialHelper
+import com.example.fastfilesearch.security.LockCredentialType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -188,5 +190,77 @@ class AppLockAndProcessTextTest {
         assertEquals(null, sanitize("    "))
         assertEquals(null, sanitize("\n\t\r "))
         assertEquals(null, sanitize(null))
+    }
+
+    @Test
+    fun testFlexiblePinValidationAndCryptography() {
+        assertFalse(LockCredentialHelper.isValidPin(""))
+        assertFalse(LockCredentialHelper.isValidPin("123"))
+        assertFalse(LockCredentialHelper.isValidPin("12a4"))
+        assertTrue(LockCredentialHelper.isValidPin("1234"))
+        assertTrue(LockCredentialHelper.isValidPin("90817263"))
+        assertTrue(LockCredentialHelper.isValidPin("1234567890123456"))
+
+        val pin4 = "2580"
+        val pin8 = "19283746"
+        val salt = CryptoHelper.generateSalt(16)
+        val hash4 = CryptoHelper.hashPasscode(pin4, salt)
+        val hash8 = CryptoHelper.hashPasscode(pin8, salt)
+
+        assertTrue(CryptoHelper.verifyPasscode(pin4, salt, hash4))
+        assertFalse(CryptoHelper.verifyPasscode("2581", salt, hash4))
+        assertTrue(CryptoHelper.verifyPasscode(pin8, salt, hash8))
+        assertFalse(CryptoHelper.verifyPasscode("192837", salt, hash8))
+    }
+
+    @Test
+    fun testPatternValidationAndMidpointExpansion() {
+        assertFalse(LockCredentialHelper.isValidPattern(listOf(0, 1, 2)))
+        assertFalse(LockCredentialHelper.isValidPattern(listOf(0, 1, 2, 1)))
+        assertFalse(LockCredentialHelper.isValidPattern(listOf(0, 1, 2, 9)))
+        assertTrue(LockCredentialHelper.isValidPattern(listOf(0, 1, 2, 5)))
+
+        // Colinear midpoint insertion: 0 -> 2 inserts 1; 2 -> 6 inserts 4
+        var nodes = emptyList<Int>()
+        nodes = LockCredentialHelper.appendPatternNode(nodes, 0)
+        nodes = LockCredentialHelper.appendPatternNode(nodes, 2)
+        assertEquals(listOf(0, 1, 2), nodes)
+
+        nodes = LockCredentialHelper.appendPatternNode(nodes, 6)
+        assertEquals(listOf(0, 1, 2, 4, 6), nodes)
+
+        // Already-visited node is ignored
+        nodes = LockCredentialHelper.appendPatternNode(nodes, 4)
+        assertEquals(listOf(0, 1, 2, 4, 6), nodes)
+
+        val encoded = LockCredentialHelper.encodePattern(nodes)
+        assertEquals("0-1-2-4-6", encoded)
+
+        val salt = CryptoHelper.generateSalt(16)
+        val hash = CryptoHelper.hashPasscode(encoded, salt)
+        assertTrue(CryptoHelper.verifyPasscode("0-1-2-4-6", salt, hash))
+        assertFalse(CryptoHelper.verifyPasscode("0-1-2-4-7", salt, hash))
+    }
+
+    @Test
+    fun testLockModeBiometricsNamingAndTransitions() {
+        assertEquals("المقاييس الحيوية فقط", AppLockMode.BIOMETRIC_ONLY.titleArabic)
+        assertEquals("المقاييس الحيوية", AppLockMode.BIOMETRIC_ONLY.shortTitleArabic)
+        assertEquals("المقاييس الحيوية وكلمة المرور", AppLockMode.BOTH.titleArabic)
+        assertEquals("رقم PIN فقط", AppLockMode.PIN_ONLY.titleArabic)
+        assertEquals("النمط فقط", AppLockMode.PATTERN_ONLY.titleArabic)
+        assertEquals("المقاييس الحيوية وPIN", AppLockMode.BIOMETRIC_AND_PIN.titleArabic)
+        assertEquals("المقاييس الحيوية والنمط", AppLockMode.BIOMETRIC_AND_PATTERN.titleArabic)
+
+        assertEquals(LockCredentialType.PIN, AppLockMode.PIN_ONLY.credentialType())
+        assertEquals(LockCredentialType.PATTERN, AppLockMode.PATTERN_ONLY.credentialType())
+        assertEquals(AppLockMode.BIOMETRIC_AND_PIN, AppLockMode.PIN_ONLY.withBiometric(true))
+        assertEquals(AppLockMode.PIN_ONLY, AppLockMode.BIOMETRIC_AND_PIN.withBiometric(false))
+        assertEquals(AppLockMode.BIOMETRIC_AND_PATTERN, AppLockMode.PATTERN_ONLY.withBiometric(true))
+        assertEquals(AppLockMode.PATTERN_ONLY, AppLockMode.BIOMETRIC_AND_PATTERN.withBiometric(false))
+        assertTrue(AppLockMode.BIOMETRIC_AND_PIN.usesBiometric())
+        assertTrue(AppLockMode.BIOMETRIC_AND_PATTERN.usesBiometric())
+        assertFalse(AppLockMode.PIN_ONLY.usesBiometric())
+        assertFalse(AppLockMode.PATTERN_ONLY.usesBiometric())
     }
 }

@@ -80,6 +80,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,7 +115,6 @@ import com.example.fastfilesearch.model.SearchMethod
 import com.example.fastfilesearch.model.SearchResult
 import com.example.fastfilesearch.model.SupportedFileTypeGroups
 import com.example.fastfilesearch.security.AppLockManager
-import com.example.fastfilesearch.security.AppLockMode
 import com.example.fastfilesearch.ui.components.EmptyFolderPrompt
 import com.example.fastfilesearch.ui.components.FileResultGroup
 import com.example.fastfilesearch.ui.components.FilterSheet
@@ -409,6 +409,7 @@ fun SearchScreen(
 
             when (currentDestination) {
                 AppDestination.SETTINGS -> {
+                    val currentLockMode by lockManager.lockModeFlow.collectAsState()
                     val licenseStatus = remember(currentDestination) { licenseManager.getLicenseStatus() }
                     val payload = remember(currentDestination) { licenseManager.getActivePayload() }
                     val licenseLabel = when {
@@ -437,12 +438,7 @@ fun SearchScreen(
                         onNavigateToTheme = { currentDestination = AppDestination.THEME_SETTINGS },
                         onNavigateToPermissions = { currentDestination = AppDestination.PERMISSIONS },
                         onNavigateToAppLock = { currentDestination = AppDestination.APP_LOCK },
-                        lockModeLabel = when (lockManager.lockMode) {
-                            AppLockMode.DISABLED -> "معطّل"
-                            AppLockMode.BIOMETRIC_ONLY -> "البصمة"
-                            AppLockMode.PASSCODE_ONLY -> "كلمة مرور"
-                            AppLockMode.BOTH -> "البصمة وكلمة المرور"
-                        },
+                        lockModeLabel = currentLockMode.shortTitleArabic,
                         onNavigateToLicense = { currentDestination = AppDestination.LICENSE },
                         licenseLabel = licenseLabel,
                         onNavigateToSupportedFormats = { currentDestination = AppDestination.SUPPORTED_FORMATS },

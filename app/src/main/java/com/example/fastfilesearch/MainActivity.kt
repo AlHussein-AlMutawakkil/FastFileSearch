@@ -126,6 +126,7 @@ class MainActivity : FragmentActivity() {
                                     try {
                                         folderPickerLauncher.launch(null)
                                     } catch (e: Exception) {
+                                        lockManager.clearSuppressedLock()
                                         Toast.makeText(
                                             this@MainActivity,
                                             "تعذر فتح منتقي المجلدات: ${e.localizedMessage}",
