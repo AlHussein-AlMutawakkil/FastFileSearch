@@ -76,9 +76,9 @@ fun AdminSettingsScreen(
     val appVersion = remember(context) {
         try {
             val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            pInfo.versionName ?: "5.0.0"
+            pInfo.versionName ?: "6.0.0"
         } catch (_: Exception) {
-            "5.0.0"
+            "6.0.0"
         }
     }
 

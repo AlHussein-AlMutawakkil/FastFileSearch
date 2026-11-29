@@ -48,3 +48,17 @@
 -keep class com.example.fastfilesearch.util.DeviceInfoHelper { *; }
 -dontwarn android.media.MediaDrm
 -dontwarn android.media.MediaDrm$*
+
+# Optional JavaSE / OSGi / BND / AWT classes referenced by Apache POI, Log4j, and CurvesAPI
+-dontwarn aQute.bnd.annotation.spi.ServiceConsumer
+-dontwarn aQute.bnd.annotation.spi.ServiceProvider
+-dontwarn java.awt.Shape
+-dontwarn java.beans.BeanInfo
+-dontwarn java.beans.FeatureDescriptor
+-dontwarn java.beans.IntrospectionException
+-dontwarn java.beans.Introspector
+-dontwarn java.beans.PropertyDescriptor
+-dontwarn org.osgi.framework.Bundle
+-dontwarn org.osgi.framework.BundleContext
+-dontwarn org.osgi.framework.FrameworkUtil
+-dontwarn org.osgi.framework.ServiceReference

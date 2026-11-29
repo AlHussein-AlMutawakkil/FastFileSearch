@@ -43,8 +43,8 @@ android {
         applicationId = "com.example.fastfilesearch.licenseadmin"
         minSdk = 26
         targetSdk = 37
-        versionCode = 500
-        versionName = "5.0.0"
+        versionCode = 600
+        versionName = "6.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -72,7 +72,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
