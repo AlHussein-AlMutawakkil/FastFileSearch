@@ -26,6 +26,30 @@
 # SQLite and Room / FTS
 -keep class androidx.sqlite.** { *; }
 -dontwarn androidx.sqlite.**
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.room.migration.AutoMigrationSpec { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class androidx.work.impl.model.** { *; }
+-dontwarn androidx.room.paging.**
+
+# WorkManager Workers & Sync
+-keep class com.example.fastfilesearch.sync.** { *; }
+-keepclassmembers public class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
+# AndroidViewModel constructors (invoked reflectively by ViewModelProvider)
+-keep class com.example.fastfilesearch.SearchViewModel {
+    public <init>(android.app.Application);
+}
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
+
+# Enums resolved by name via valueOf()
+-keep class com.example.fastfilesearch.security.AppLockMode { *; }
+-keep class com.example.fastfilesearch.security.AutoLockTimeout { *; }
+-keep class com.example.fastfilesearch.model.SearchMethod { *; }
 
 # PDFBox Android
 -keep class com.tom_roush.pdfbox.** { *; }
