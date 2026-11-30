@@ -4,6 +4,14 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.fastfilesearch.ai.AiInstructionPreset
+import com.example.fastfilesearch.ai.AiReportCoordinator
+import com.example.fastfilesearch.ai.AiReportStyle
+import com.example.fastfilesearch.ai.AiReportUiState
+import com.example.fastfilesearch.ai.AndroidAiMemoryChecker
+import com.example.fastfilesearch.ai.LiteRtLmLocalAiEngine
+import com.example.fastfilesearch.ai.LocalAiModelManager
+import com.example.fastfilesearch.ai.SearchResultsTab
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.model.IndexedFileRecord
 import com.example.fastfilesearch.model.SearchFilter
@@ -53,17 +61,31 @@ data class SearchUiState(
     val isExportingExcel: Boolean = false,
     val exportingMessage: String? = null,
     val isBackgroundSyncEnabled: Boolean = true,
+    val isAiEnabled: Boolean = true,
     val searchFilter: SearchFilter = SearchFilter(),
     val indexedFiles: List<IndexedFileRecord> = emptyList(),
-    val selectionState: SelectionState = SelectionState()
+    val selectionState: SelectionState = SelectionState(),
+    val aiReport: AiReportUiState = AiReportUiState()
 )
 
 @OptIn(FlowPreview::class)
 class SearchViewModel(application: Application) : AndroidViewModel(application) {
 
     private val searchEngine = SearchEngine(application)
+    private val aiModelManager = LocalAiModelManager(application)
+    private val aiEngine = LiteRtLmLocalAiEngine(application)
+    private val aiCoordinator = AiReportCoordinator(
+        scope = viewModelScope,
+        engine = aiEngine,
+        memoryChecker = AndroidAiMemoryChecker(application),
+        initialModel = aiModelManager.getImportedModel(),
+        initialInstructionPresets = searchEngine.getAiInstructionPresets(),
+        initialActivePresetId = searchEngine.getActiveAiInstructionPresetId()
+    )
 
-    private val _uiState = MutableStateFlow(SearchUiState())
+    private val _uiState = MutableStateFlow(
+        SearchUiState(aiReport = aiCoordinator.state.value)
+    )
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
     private val searchQueryFlow = MutableStateFlow("")
@@ -82,6 +104,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         val searchHistoryEnabledPref = searchEngine.isSearchHistoryEnabled()
         val savedHistory = if (searchHistoryEnabledPref) searchEngine.getSearchHistory() else emptyList()
         val bgSyncPref = searchEngine.isBackgroundSyncEnabled()
+        val aiEnabledPref = searchEngine.isAiEnabled()
 
         val licenseManager = LicenseManager.getInstance(application)
         val canBgSync = licenseManager.canUseBackgroundSync()
@@ -109,11 +132,23 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 searchFilter = it.searchFilter.copy(method = defaultMethodPref),
                 isSearchHistoryEnabled = searchHistoryEnabledPref,
                 searchHistory = savedHistory,
-                isBackgroundSyncEnabled = bgSyncPref
+                isBackgroundSyncEnabled = bgSyncPref,
+                isAiEnabled = aiEnabledPref
             )
         }
 
         refreshStatsAndFiles()
+
+        val instructionPresets = searchEngine.getAiInstructionPresets()
+        val activePresetId = searchEngine.getActiveAiInstructionPresetId()
+        aiCoordinator.setInstructionPresets(instructionPresets, activePresetId)
+
+        // Mirror AI coordinator state into SearchUiState
+        viewModelScope.launch {
+            aiCoordinator.state.collect { aiState ->
+                _uiState.update { it.copy(aiReport = aiState) }
+            }
+        }
 
         // Debounced search query listener
         viewModelScope.launch {
@@ -169,6 +204,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onSelectWorkspace(workspaceId: String?) {
+        aiCoordinator.onSearchContextInvalidated()
         searchEngine.setActiveWorkspaceId(workspaceId)
         val activeWs = searchEngine.getActiveWorkspace()
         val displayName = activeWs?.name ?: if (_uiState.value.workspaces.isNotEmpty()) "جميع المجلدات (${_uiState.value.workspaces.size})" else ""
@@ -377,6 +413,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onQueryChanged(newQuery: String) {
+        aiCoordinator.onSearchContextInvalidated()
         _uiState.update { it.copy(searchQuery = newQuery, selectionState = it.selectionState.clear()) }
         searchQueryFlow.value = newQuery
     }
@@ -385,6 +422,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         val clean = text.trim()
         if (clean.isBlank()) return
         searchJob?.cancel()
+        aiCoordinator.onSearchContextInvalidated()
         val updatedHistory = if (_uiState.value.isSearchHistoryEnabled) {
             searchEngine.addSearchHistory(clean, minLength = 1)
         } else {
@@ -404,6 +442,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     fun onSubmitSearch(query: String) {
         val clean = query.trim()
         if (clean.isBlank()) return
+        aiCoordinator.onSearchContextInvalidated()
         val updatedHistory = if (_uiState.value.isSearchHistoryEnabled) {
             searchEngine.addSearchHistory(clean, minLength = 1)
         } else {
@@ -447,6 +486,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onClearQuery() {
         searchJob?.cancel()
+        aiCoordinator.onSearchContextInvalidated()
         _uiState.update {
             it.copy(
                 searchQuery = "",
@@ -460,6 +500,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun executeSearch(query: String) {
         searchJob?.cancel()
+        aiCoordinator.onSearchContextInvalidated()
         LicenseManager.getInstance(getApplication()).recordActivityTime()
 
         if (query.isBlank()) {
@@ -526,12 +567,27 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(expandFullCellText = expand) }
     }
 
+    fun onToggleAiEnabled(enabled: Boolean) {
+        searchEngine.setAiEnabled(enabled)
+        _uiState.update { it.copy(isAiEnabled = enabled) }
+        if (!enabled) {
+            aiCoordinator.stopGeneration()
+            aiCoordinator.selectTab(
+                tab = SearchResultsTab.TABLE,
+                query = _uiState.value.searchQuery,
+                searchFilter = _uiState.value.searchFilter,
+                displayedResults = emptyList()
+            )
+        }
+    }
+
     fun onSetAppTheme(theme: String) {
         searchEngine.setAppTheme(theme)
         _uiState.update { it.copy(appTheme = theme) }
     }
 
     fun onSetDefaultSearchMethod(method: SearchMethod) {
+        aiCoordinator.onSearchContextInvalidated()
         searchEngine.setDefaultSearchMethod(method)
         _uiState.update {
             it.copy(
@@ -547,6 +603,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onFilterChanged(newFilter: SearchFilter) {
+        aiCoordinator.onSearchContextInvalidated()
         _uiState.update { it.copy(searchFilter = newFilter, selectionState = it.selectionState.clear()) }
         val currentQuery = _uiState.value.searchQuery
         if (currentQuery.isNotBlank()) {
@@ -588,5 +645,204 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onDismissMessage() {
         _uiState.update { it.copy(userMessage = null) }
+    }
+
+    // ==========================================
+    // LOCAL AI REPORT & MODEL MANAGEMENT
+    // ==========================================
+
+    fun onSelectResultsTab(
+        tab: SearchResultsTab,
+        displayedResults: List<SearchResult>,
+        tableFilterSignature: String = ""
+    ) {
+        if (tab == SearchResultsTab.AI && _uiState.value.selectionState.isActive) {
+            clearSelection()
+        }
+        aiCoordinator.selectTab(
+            tab = tab,
+            query = _uiState.value.searchQuery,
+            searchFilter = _uiState.value.searchFilter,
+            displayedResults = displayedResults,
+            tableFilterSignature = tableFilterSignature
+        )
+    }
+
+    fun onChangeAiReportStyle(
+        style: AiReportStyle,
+        displayedResults: List<SearchResult>,
+        tableFilterSignature: String = ""
+    ) {
+        aiCoordinator.changeReportStyle(
+            style = style,
+            query = _uiState.value.searchQuery,
+            searchFilter = _uiState.value.searchFilter,
+            displayedResults = displayedResults,
+            tableFilterSignature = tableFilterSignature
+        )
+    }
+
+    fun onRegenerateAiReport(
+        displayedResults: List<SearchResult>,
+        tableFilterSignature: String = ""
+    ) {
+        aiCoordinator.regenerateReport(
+            query = _uiState.value.searchQuery,
+            searchFilter = _uiState.value.searchFilter,
+            displayedResults = displayedResults,
+            tableFilterSignature = tableFilterSignature
+        )
+    }
+
+    fun onProceedDespiteLowRam(
+        displayedResults: List<SearchResult>,
+        tableFilterSignature: String = ""
+    ) {
+        aiCoordinator.proceedDespiteLowRam(
+            query = _uiState.value.searchQuery,
+            searchFilter = _uiState.value.searchFilter,
+            displayedResults = displayedResults,
+            tableFilterSignature = tableFilterSignature
+        )
+    }
+
+    fun onSelectAiInstructionPreset(
+        preset: AiInstructionPreset,
+        displayedResults: List<SearchResult> = emptyList(),
+        tableFilterSignature: String = ""
+    ) {
+        searchEngine.setActiveAiInstructionPresetId(preset.id)
+        aiCoordinator.changeInstructionPreset(
+            preset = preset,
+            query = _uiState.value.searchQuery,
+            searchFilter = _uiState.value.searchFilter,
+            displayedResults = displayedResults,
+            tableFilterSignature = tableFilterSignature
+        )
+    }
+
+    fun onSaveAiInstructionPreset(
+        preset: AiInstructionPreset,
+        displayedResults: List<SearchResult> = emptyList(),
+        tableFilterSignature: String = ""
+    ) {
+        val currentPresets = searchEngine.getAiInstructionPresets().toMutableList()
+        val existingIndex = currentPresets.indexOfFirst { it.id == preset.id }
+        if (existingIndex >= 0) {
+            currentPresets[existingIndex] = preset
+        } else {
+            currentPresets.add(preset)
+        }
+        searchEngine.saveAiInstructionPresets(currentPresets)
+        searchEngine.setActiveAiInstructionPresetId(preset.id)
+        aiCoordinator.setInstructionPresets(currentPresets, preset.id)
+        if (displayedResults.isNotEmpty() && _uiState.value.aiReport.activeTab == SearchResultsTab.AI) {
+            aiCoordinator.changeInstructionPreset(
+                preset = preset,
+                query = _uiState.value.searchQuery,
+                searchFilter = _uiState.value.searchFilter,
+                displayedResults = displayedResults,
+                tableFilterSignature = tableFilterSignature
+            )
+        }
+    }
+
+    fun onDeleteAiInstructionPreset(
+        presetId: String,
+        displayedResults: List<SearchResult> = emptyList(),
+        tableFilterSignature: String = ""
+    ) {
+        if (presetId == AiInstructionPreset.DEFAULT_PRESET_ID) return
+        val currentPresets = searchEngine.getAiInstructionPresets().filterNot { it.id == presetId }
+        searchEngine.saveAiInstructionPresets(currentPresets)
+        val activeId = searchEngine.getActiveAiInstructionPresetId()
+        val newActiveId = if (activeId == presetId) AiInstructionPreset.DEFAULT_PRESET_ID else activeId
+        searchEngine.setActiveAiInstructionPresetId(newActiveId)
+        aiCoordinator.setInstructionPresets(currentPresets, newActiveId)
+        val newActivePreset = currentPresets.firstOrNull { it.id == newActiveId } ?: AiInstructionPreset.DEFAULT
+        if (displayedResults.isNotEmpty() && _uiState.value.aiReport.activeTab == SearchResultsTab.AI) {
+            aiCoordinator.changeInstructionPreset(
+                preset = newActivePreset,
+                query = _uiState.value.searchQuery,
+                searchFilter = _uiState.value.searchFilter,
+                displayedResults = displayedResults,
+                tableFilterSignature = tableFilterSignature
+            )
+        }
+    }
+
+    fun onStopAiGeneration() {
+        aiCoordinator.stopGeneration()
+    }
+
+    fun onImportAiModel(
+        uri: Uri,
+        displayedResults: List<SearchResult> = _uiState.value.searchResults,
+        tableFilterSignature: String = ""
+    ) {
+        if (_uiState.value.aiReport.isImportingModel) return
+        aiCoordinator.stopGeneration()
+        aiCoordinator.onUnloadRequested()
+        aiCoordinator.updateImportProgress(
+            isImporting = true,
+            progress = 0f,
+            statusText = "جارٍ التحقق من ملف النموذج..."
+        )
+        viewModelScope.launch {
+            val result = aiModelManager.importModelFromUri(uri) { progress, status ->
+                aiCoordinator.updateImportProgress(
+                    isImporting = true,
+                    progress = progress,
+                    statusText = status
+                )
+            }
+            result.fold(
+                onSuccess = { modelInfo ->
+                    aiCoordinator.onModelUpdated(
+                        model = modelInfo,
+                        query = _uiState.value.searchQuery,
+                        searchFilter = _uiState.value.searchFilter,
+                        displayedResults = displayedResults,
+                        tableFilterSignature = tableFilterSignature
+                    )
+                    _uiState.update {
+                        it.copy(userMessage = "تم استيراد النموذج المحلي (${modelInfo.fileName}) بنجاح.")
+                    }
+                },
+                onFailure = { err ->
+                    aiCoordinator.updateImportProgress(isImporting = false)
+                    _uiState.update {
+                        it.copy(userMessage = err.localizedMessage ?: "تعذر استيراد ملف النموذج")
+                    }
+                }
+            )
+        }
+    }
+
+    fun onRemoveAiModel() {
+        aiCoordinator.onUnloadRequested()
+        aiModelManager.removeModel()
+        aiCoordinator.onModelUpdated(
+            model = null,
+            query = _uiState.value.searchQuery,
+            searchFilter = _uiState.value.searchFilter,
+            displayedResults = _uiState.value.searchResults
+        )
+        _uiState.update {
+            it.copy(userMessage = "تمت إزالة النموذج المحلي وتحرير مساحة التخزين.")
+        }
+    }
+
+    fun onUnloadAiModel() {
+        aiCoordinator.onUnloadRequested()
+    }
+
+    fun onTrimMemory(level: Int) {
+        aiCoordinator.onTrimMemory(level)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        aiCoordinator.release()
     }
 }

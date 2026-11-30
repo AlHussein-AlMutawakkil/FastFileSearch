@@ -2,6 +2,7 @@ package com.example.fastfilesearch.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -110,6 +111,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.SearchUiState
+import com.example.fastfilesearch.ai.AiInstructionPreset
+import com.example.fastfilesearch.ai.AiReportStyle
+import com.example.fastfilesearch.ai.CitationTarget
+import com.example.fastfilesearch.ai.SearchResultsTab
 import com.example.fastfilesearch.export.ExcelExporter
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.licensing.LicenseStatus
@@ -119,6 +124,7 @@ import com.example.fastfilesearch.model.SearchMethod
 import com.example.fastfilesearch.model.SearchResult
 import com.example.fastfilesearch.model.SupportedFileTypeGroups
 import com.example.fastfilesearch.security.AppLockManager
+import com.example.fastfilesearch.ui.components.AiReportTabContent
 import com.example.fastfilesearch.ui.components.ColumnSortFilterDialog
 import com.example.fastfilesearch.ui.components.EmptyFolderPrompt
 import com.example.fastfilesearch.ui.components.ExcelCellDetailDialogInfo
@@ -134,6 +140,7 @@ import com.example.fastfilesearch.ui.components.FileDetailsDialog
 import com.example.fastfilesearch.ui.components.FileExportChoiceDialog
 import com.example.fastfilesearch.ui.components.FileResultGroup
 import com.example.fastfilesearch.ui.components.FilterSheet
+import com.example.fastfilesearch.ui.components.FloatingResultsTabBar
 import com.example.fastfilesearch.ui.components.NoResultsPrompt
 import com.example.fastfilesearch.ui.components.ReadyToSearchPrompt
 import com.example.fastfilesearch.ui.components.TextDetailInfo
@@ -157,7 +164,9 @@ import com.example.fastfilesearch.ui.selection.SelectedCellData
 import com.example.fastfilesearch.ui.selection.SelectedRowData
 import com.example.fastfilesearch.ui.selection.SelectionMode
 import com.example.fastfilesearch.ui.settings.AboutScreen
+import com.example.fastfilesearch.ui.settings.AiInstructionsScreen
 import com.example.fastfilesearch.ui.settings.DefaultSearchMethodScreen
+import com.example.fastfilesearch.ui.settings.LocalAiSettingsScreen
 import com.example.fastfilesearch.ui.settings.PermissionsScreen
 import com.example.fastfilesearch.ui.settings.SettingsScreen
 import com.example.fastfilesearch.ui.settings.SupportedFormatsScreen
@@ -165,6 +174,7 @@ import com.example.fastfilesearch.ui.settings.ThemeSettingsScreen
 import com.example.fastfilesearch.ui.settings.WorkspacesScreen
 import com.example.fastfilesearch.util.ValueInteractionHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -181,7 +191,9 @@ enum class AppDestination {
     APP_LOCK,
     SUPPORTED_FORMATS,
     ABOUT,
-    LICENSE
+    LICENSE,
+    LOCAL_AI_SETTINGS,
+    AI_INSTRUCTIONS_SETTINGS
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -219,6 +231,18 @@ fun SearchScreen(
     onSelectAllRows: (List<SelectedRowData>) -> Unit = {},
     onSelectAllCells: (List<SelectedCellData>) -> Unit = {},
     onClearSelection: () -> Unit = {},
+    onSelectResultsTab: (SearchResultsTab, List<SearchResult>, String) -> Unit = { _, _, _ -> },
+    onChangeAiReportStyle: (AiReportStyle, List<SearchResult>, String) -> Unit = { _, _, _ -> },
+    onRegenerateAiReport: (List<SearchResult>, String) -> Unit = { _, _ -> },
+    onProceedDespiteLowRam: (List<SearchResult>, String) -> Unit = { _, _ -> },
+    onStopAiGeneration: () -> Unit = {},
+    onImportAiModel: (Uri, List<SearchResult>, String) -> Unit = { _, _, _ -> },
+    onRemoveAiModel: () -> Unit = {},
+    onUnloadAiModel: () -> Unit = {},
+    onToggleAiEnabled: (Boolean) -> Unit = {},
+    onSelectAiInstructionPreset: (AiInstructionPreset, List<SearchResult>, String) -> Unit = { _, _, _ -> },
+    onSaveAiInstructionPreset: (AiInstructionPreset, List<SearchResult>, String) -> Unit = { _, _, _ -> },
+    onDeleteAiInstructionPreset: (String, List<SearchResult>, String) -> Unit = { _, _, _ -> },
     lockManager: AppLockManager = AppLockManager.getInstance(LocalContext.current),
     licenseManager: LicenseManager = LicenseManager.getInstance(LocalContext.current),
     modifier: Modifier = Modifier
@@ -242,6 +266,15 @@ fun SearchScreen(
     var activeExcelCellDetail by remember { mutableStateOf<ExcelCellDetailDialogInfo?>(null) }
     var activeFileDetailsGroup by remember { mutableStateOf<FileResultGroup?>(null) }
     var activeExportChoiceGroup by remember { mutableStateOf<FileResultGroup?>(null) }
+    var pendingCitationTarget by remember { mutableStateOf<CitationTarget?>(null) }
+    var highlightedCitationTarget by remember { mutableStateOf<CitationTarget?>(null) }
+
+    LaunchedEffect(highlightedCitationTarget) {
+        if (highlightedCitationTarget != null) {
+            delay(2200L)
+            highlightedCitationTarget = null
+        }
+    }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -352,6 +385,8 @@ fun SearchScreen(
         activeExcelCellDetail = null
         activeFileDetailsGroup = null
         activeExportChoiceGroup = null
+        pendingCitationTarget = null
+        highlightedCitationTarget = null
         if (resultsListState.firstVisibleItemIndex > 0 || resultsListState.firstVisibleItemScrollOffset > 0) {
             resultsListState.scrollToItem(0)
         }
@@ -418,6 +453,72 @@ fun SearchScreen(
     }
     LaunchedEffect(activeSheetKeys) {
         excelSheetStates.keys.retainAll(activeSheetKeys)
+    }
+
+    val sheetSortFilterSnapshots = groupedResults
+        .filterNot { it.isDocument }
+        .flatMap { group -> fileSheetTables[group.fileUri].orEmpty() }
+        .associate { sheetData ->
+            val sheetState = excelSheetStates.getOrPut(sheetData.sheetResetKey) { ExcelSheetUiState() }
+            sheetData.sheetResetKey to sheetState.sortFilterState
+        }
+
+    val tableFilterSignature = remember(sheetSortFilterSnapshots) {
+        sheetSortFilterSnapshots.entries
+            .filter { it.value.hasActiveConstraints() }
+            .sortedBy { it.key }
+            .joinToString(";") { (k, state) ->
+                val sortStr = state.sort?.let { "${it.colIndex}:${it.order.name}" } ?: ""
+                val activeStr = state.activeFilters.entries
+                    .sortedBy { it.key }
+                    .joinToString(",") { "${it.key}=${it.value.sorted().joinToString("|")}" }
+                val textStr = state.textFilters.entries
+                    .sortedBy { it.key }
+                    .joinToString(",") { "${it.key}=${it.value.operator.name}:${it.value.query}" }
+                "$k[$sortStr][$activeStr][$textStr]"
+            }
+    }
+
+    val displayedFilteredResults = remember(groupedResults, fileSheetTables, sheetSortFilterSnapshots) {
+        groupedResults.flatMap { group ->
+            if (group.isDocument) {
+                group.results
+            } else {
+                fileSheetTables[group.fileUri].orEmpty().flatMap { sheetData ->
+                    val filterState = sheetSortFilterSnapshots[sheetData.sheetResetKey] ?: TableSortFilterState()
+                    if (!filterState.hasActiveConstraints()) {
+                        sheetData.rawSortedResults
+                    } else {
+                        TableSortFilterHelper.applyFilterAndSort(
+                            items = sheetData.rawSortedResults,
+                            state = filterState
+                        ) { res -> TableCellHelper.splitIntoCells(res.snippet) }
+                    }
+                }
+            }
+        }
+    }
+
+    val modelPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportAiModel(uri, displayedFilteredResults, tableFilterSignature)
+        }
+    }
+
+    val launchAiModelPicker: () -> Unit = {
+        lockManager.suppressNextLockOnce()
+        try {
+            modelPickerLauncher.launch(arrayOf("*/*"))
+        } catch (e: Exception) {
+            lockManager.clearSuppressedLock()
+            Toast.makeText(
+                context,
+                "تعذر فتح مستعرض الملفات: ${e.localizedMessage}",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     val allSelectableCells = remember(groupedResults) {
@@ -501,7 +602,43 @@ fun SearchScreen(
                         licenseLabel = licenseLabel,
                         onNavigateToSupportedFormats = { currentDestination = AppDestination.SUPPORTED_FORMATS },
                         onNavigateToAbout = { currentDestination = AppDestination.ABOUT },
+                        onNavigateToLocalAi = { currentDestination = AppDestination.LOCAL_AI_SETTINGS },
+                        onToggleAiEnabled = onToggleAiEnabled,
                         onBack = { currentDestination = AppDestination.SEARCH }
+                    )
+                    return@CompositionLocalProvider
+                }
+
+                AppDestination.LOCAL_AI_SETTINGS -> {
+                    LocalAiSettingsScreen(
+                        aiState = uiState.aiReport,
+                        isAiEnabled = uiState.isAiEnabled,
+                        onToggleAiEnabled = onToggleAiEnabled,
+                        onPickModelClick = launchAiModelPicker,
+                        onRemoveModelClick = onRemoveAiModel,
+                        onUnloadModelClick = onUnloadAiModel,
+                        onNavigateToInstructions = {
+                            currentDestination = AppDestination.AI_INSTRUCTIONS_SETTINGS
+                        },
+                        onBack = { currentDestination = AppDestination.SETTINGS }
+                    )
+                    return@CompositionLocalProvider
+                }
+
+                AppDestination.AI_INSTRUCTIONS_SETTINGS -> {
+                    AiInstructionsScreen(
+                        presets = uiState.aiReport.instructionPresets,
+                        activePresetId = uiState.aiReport.activeInstructionPreset.id,
+                        onSelectPreset = { preset ->
+                            onSelectAiInstructionPreset(preset, displayedFilteredResults, tableFilterSignature)
+                        },
+                        onSavePreset = { preset ->
+                            onSaveAiInstructionPreset(preset, displayedFilteredResults, tableFilterSignature)
+                        },
+                        onDeletePreset = { presetId ->
+                            onDeleteAiInstructionPreset(presetId, displayedFilteredResults, tableFilterSignature)
+                        },
+                        onBack = { currentDestination = AppDestination.LOCAL_AI_SETTINGS }
                     )
                     return@CompositionLocalProvider
                 }
@@ -721,11 +858,39 @@ fun SearchScreen(
                 }
             }
 
+            val hasWorkspaces = uiState.folderUri != null || uiState.workspaces.isNotEmpty()
+            val showFloatingTabBar = uiState.isAiEnabled &&
+                hasWorkspaces &&
+                uiState.searchQuery.isNotBlank() &&
+                uiState.searchResults.isNotEmpty()
+
             Scaffold(
                 modifier = modifier.fillMaxSize(),
                 containerColor = colors.screenBackground,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                bottomBar = {
+                    if (showFloatingTabBar) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(top = 6.dp, bottom = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            FloatingResultsTabBar(
+                                selectedTab = uiState.aiReport.activeTab,
+                                onSelectTab = { targetTab ->
+                                    onSelectResultsTab(
+                                        targetTab,
+                                        displayedFilteredResults,
+                                        tableFilterSignature
+                                    )
+                                }
+                            )
+                        }
+                    }
+                },
+                topBar = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -979,7 +1144,10 @@ fun SearchScreen(
                                 }
                             },
                             navigationIcon = {
-                                IconButton(onClick = { currentDestination = AppDestination.SETTINGS }) {
+                                IconButton(onClick = {
+                                    onUnloadAiModel()
+                                    currentDestination = AppDestination.SETTINGS
+                                }) {
                                     AppTwoLineMenuIcon(
                                         tint = colors.textPrimary
                                     )
@@ -1092,10 +1260,18 @@ fun SearchScreen(
                 }
             }
         ) { innerPadding ->
+            val bottomContentPadding = innerPadding.calculateBottomPadding()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(top = innerPadding.calculateTopPadding())
+                    .then(
+                        if (!showFloatingTabBar) {
+                            Modifier.padding(bottom = bottomContentPadding)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -1223,7 +1399,6 @@ fun SearchScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Content View depending on State
-                val hasWorkspaces = uiState.folderUri != null || uiState.workspaces.isNotEmpty()
                 when {
                     !hasWorkspaces -> {
                         Box(modifier = Modifier.padding(horizontal = 14.dp)) {
@@ -1261,6 +1436,54 @@ fun SearchScreen(
                     }
 
                     else -> {
+                        if (uiState.isAiEnabled && uiState.aiReport.activeTab == SearchResultsTab.AI) {
+                            AiReportTabContent(
+                                query = uiState.searchQuery,
+                                displayedResults = displayedFilteredResults,
+                                aiState = uiState.aiReport,
+                                bottomContentPadding = bottomContentPadding,
+                                lockManager = lockManager,
+                                onChangeStyle = { style ->
+                                    onChangeAiReportStyle(style, displayedFilteredResults, tableFilterSignature)
+                                },
+                                onRegenerate = {
+                                    onRegenerateAiReport(displayedFilteredResults, tableFilterSignature)
+                                },
+                                onStopGeneration = onStopAiGeneration,
+                                onProceedDespiteLowRam = {
+                                    onProceedDespiteLowRam(displayedFilteredResults, tableFilterSignature)
+                                },
+                                onPickModelClick = launchAiModelPicker,
+                                onNavigateToCitation = { target ->
+                                    pendingCitationTarget = target
+                                    collapsedFileUris = collapsedFileUris - target.fileUri
+                                    onSelectResultsTab(
+                                        SearchResultsTab.TABLE,
+                                        displayedFilteredResults,
+                                        tableFilterSignature
+                                    )
+                                },
+                                onShowMessage = { msg ->
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(msg)
+                                    }
+                                },
+                                onSelectInstructionPreset = { preset ->
+                                    onSelectAiInstructionPreset(
+                                        preset,
+                                        displayedFilteredResults,
+                                        tableFilterSignature
+                                    )
+                                },
+                                onNavigateToAiSettings = {
+                                    onUnloadAiModel()
+                                    currentDestination = AppDestination.LOCAL_AI_SETTINGS
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            )
+                        } else {
                         val fileCount = groupedResults.size
                         val fileWord = when {
                             fileCount == 1 -> "ملف واحد"
@@ -1471,11 +1694,116 @@ fun SearchScreen(
                                 }
                             }
 
+                            LaunchedEffect(
+                                pendingCitationTarget,
+                                uiState.aiReport.activeTab,
+                                groupedResults,
+                                collapsedFileUris
+                            ) {
+                                val target = pendingCitationTarget ?: return@LaunchedEffect
+                                if (uiState.aiReport.activeTab != SearchResultsTab.TABLE) return@LaunchedEffect
+
+                                var needRecomposeAfterExpand = false
+                                if (target.fileUri in collapsedFileUris) {
+                                    collapsedFileUris = collapsedFileUris - target.fileUri
+                                    needRecomposeAfterExpand = true
+                                }
+
+                                // Ensure sheet has expanded all rows if target row is beyond the 20-row collapsed limit
+                                fileSheetTables[target.fileUri]?.forEach { sheetData ->
+                                    if (target.sheetName == null || target.sheetName == sheetData.sheetName) {
+                                        val entry = sheetRenderEntries[sheetData.sheetResetKey]
+                                        if (entry != null && !uiState.showAllRows && !entry.first.isExpandedAll) {
+                                            val resolved = entry.second
+                                            val inDisplayed = resolved.displayedResults.any { res ->
+                                                (target.resultId != 0L && res.id == target.resultId) ||
+                                                    res.rowNumber == target.rowNumber ||
+                                                    TableCellHelper.extractSheetAndRow(res.location).second.toIntOrNull() == target.rowNumber
+                                            }
+                                            val inSorted = resolved.sortedResults.any { res ->
+                                                (target.resultId != 0L && res.id == target.resultId) ||
+                                                    res.rowNumber == target.rowNumber ||
+                                                    TableCellHelper.extractSheetAndRow(res.location).second.toIntOrNull() == target.rowNumber
+                                            }
+                                            if (!inDisplayed && inSorted) {
+                                                entry.first.isExpandedAll = true
+                                                needRecomposeAfterExpand = true
+                                            }
+                                        }
+                                    }
+                                }
+                                if (needRecomposeAfterExpand) return@LaunchedEffect
+
+                                var flatIdx = 0
+                                var matchedIndex: Int? = null
+                                outer@ for ((groupIdx, grp) in groupedResults.withIndex()) {
+                                    if (grp.isDocument) {
+                                        if (grp.fileUri == target.fileUri || grp.fileName == target.fileName) {
+                                            matchedIndex = flatIdx
+                                            break@outer
+                                        }
+                                        flatIdx++
+                                    } else {
+                                        val topIdx = flatIdx
+                                        flatIdx++ // excel_top
+                                        val expanded = FileExpansionStateHelper.isExpanded(grp.fileUri, collapsedFileUris)
+                                        if (expanded) {
+                                            val sheetTables = fileSheetTables[grp.fileUri].orEmpty()
+                                            for (sheetData in sheetTables) {
+                                                if (sheetTables.size > 1 || sheetData.sheetName != "ورقة 1") {
+                                                    flatIdx++ // excel_strip
+                                                }
+                                                flatIdx++ // excel_col_hdr
+                                                val entry = sheetRenderEntries[sheetData.sheetResetKey]
+                                                if (entry != null) {
+                                                    val (sheetState, resolved, _) = entry
+                                                    if (resolved.displayedResults.isEmpty() && sheetState.sortFilterState.hasActiveConstraints()) {
+                                                        flatIdx++ // excel_empty
+                                                    }
+                                                    val fileMatches = grp.fileUri == target.fileUri || grp.fileName == target.fileName
+                                                    val sheetMatches = target.sheetName == null || target.sheetName == sheetData.sheetName
+                                                    if (fileMatches && sheetMatches) {
+                                                        val rowMatchIdx = resolved.displayedResults.indexOfFirst { res ->
+                                                            (target.resultId != 0L && res.id == target.resultId) ||
+                                                                res.rowNumber == target.rowNumber ||
+                                                                TableCellHelper.extractSheetAndRow(res.location).second.toIntOrNull() == target.rowNumber
+                                                        }
+                                                        if (rowMatchIdx >= 0) {
+                                                            matchedIndex = flatIdx + rowMatchIdx
+                                                            break@outer
+                                                        } else if (!target.exactRowMatch && resolved.displayedResults.isNotEmpty()) {
+                                                            matchedIndex = flatIdx
+                                                            break@outer
+                                                        }
+                                                    }
+                                                    flatIdx += resolved.displayedResults.size
+                                                }
+                                                flatIdx++ // excel_footer
+                                                flatIdx++ // excel_end
+                                            }
+                                        }
+                                        if (grp.fileUri == target.fileUri || grp.fileName == target.fileName) {
+                                            matchedIndex = topIdx
+                                            break@outer
+                                        }
+                                    }
+                                    if (groupIdx < groupedResults.lastIndex) {
+                                        flatIdx++ // file_gap
+                                    }
+                                }
+
+                                pendingCitationTarget = null
+                                if (matchedIndex != null) {
+                                    highlightedCitationTarget = target
+                                    resultsListState.animateScrollToItem(matchedIndex.coerceAtLeast(0))
+                                }
+                            }
+
                             LazyColumn(
                                 state = resultsListState,
                                 modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.Top,
-                                contentPadding = PaddingValues(bottom = 16.dp)
+                                contentPadding = PaddingValues(bottom = bottomContentPadding + 20.dp)
                             ) {
                                 groupedResults.forEachIndexed { groupIndex, group ->
                                     val fileRecord = indexedFilesByUri[group.fileUri]
@@ -1503,6 +1831,9 @@ fun SearchScreen(
                                                 searchFilter = uiState.searchFilter,
                                                 isExpanded = isCardExpanded,
                                                 onToggleExpanded = onToggleCardExpanded,
+                                                isHighlightedFromCitation = highlightedCitationTarget?.let {
+                                                    it.fileUri == group.fileUri || it.fileName == group.fileName
+                                                } == true,
                                                 onCopySnippet = { text ->
                                                     clipboardManager.setText(AnnotatedString(text))
                                                     coroutineScope.launch {
@@ -1602,6 +1933,13 @@ fun SearchScreen(
                                                         val dims = remember(baseDims, sheetState.customColumnWidths) {
                                                             TableLayoutCalculator.applyCustomColumnWidths(baseDims, sheetState.customColumnWidths)
                                                         }
+                                                        val isRowHighlighted = highlightedCitationTarget?.let { target ->
+                                                            (target.fileUri == group.fileUri || target.fileName == group.fileName) &&
+                                                                (target.sheetName == null || target.sheetName == sheetData.sheetName) &&
+                                                                ((target.resultId != 0L && result.id == target.resultId) ||
+                                                                    result.rowNumber == target.rowNumber ||
+                                                                    TableCellHelper.extractSheetAndRow(result.location).second.toIntOrNull() == target.rowNumber)
+                                                        } == true
                                                         ExcelTableDataRow(
                                                             group = group,
                                                             sheetName = sheetData.sheetName,
@@ -1624,7 +1962,8 @@ fun SearchScreen(
                                                             onViewRecord = { activeRecordDetail = it },
                                                             onToggleRowSelection = onToggleRowSelection,
                                                             onToggleCellSelection = onToggleCellSelection,
-                                                            onCellDetailClick = { activeExcelCellDetail = it }
+                                                            onCellDetailClick = { activeExcelCellDetail = it },
+                                                            isHighlightedFromCitation = isRowHighlighted
                                                         )
                                                     }
 
@@ -1666,6 +2005,7 @@ fun SearchScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }

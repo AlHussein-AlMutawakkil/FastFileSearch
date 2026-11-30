@@ -7,6 +7,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import com.example.fastfilesearch.ai.AiInstructionPreset
+import com.example.fastfilesearch.ai.AiInstructionPresetCodec
 import com.example.fastfilesearch.database.SearchDatabaseHelper
 import com.example.fastfilesearch.model.FileSegment
 import com.example.fastfilesearch.model.IndexedFileRecord
@@ -77,6 +79,9 @@ class SearchEngine(private val context: Context) {
         private const val KEY_DEFAULT_SEARCH_METHOD = "default_search_method"
         private const val KEY_SEARCH_HISTORY_ENABLED = "search_history_enabled"
         private const val KEY_SEARCH_HISTORY = "search_history_list"
+        private const val KEY_AI_ENABLED = "local_ai_enabled"
+        private const val KEY_AI_INSTRUCTION_PRESETS = "local_ai_instruction_presets"
+        private const val KEY_ACTIVE_AI_INSTRUCTION_PRESET_ID = "active_local_ai_instruction_preset_id"
         private const val PARALLEL_WORKERS = 4
     }
 
@@ -211,6 +216,38 @@ class SearchEngine(private val context: Context) {
 
     fun setBackgroundSyncEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BACKGROUND_SYNC_ENABLED, enabled).apply()
+    }
+
+    fun isAiEnabled(): Boolean {
+        return prefs.getBoolean(KEY_AI_ENABLED, true)
+    }
+
+    fun setAiEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AI_ENABLED, enabled).apply()
+    }
+
+    fun getAiInstructionPresets(): List<AiInstructionPreset> {
+        val raw = prefs.getString(KEY_AI_INSTRUCTION_PRESETS, null)
+        return AiInstructionPresetCodec.decode(raw)
+    }
+
+    fun saveAiInstructionPresets(presets: List<AiInstructionPreset>) {
+        prefs.edit().putString(KEY_AI_INSTRUCTION_PRESETS, AiInstructionPresetCodec.encode(presets)).apply()
+    }
+
+    fun getActiveAiInstructionPresetId(): String {
+        return prefs.getString(KEY_ACTIVE_AI_INSTRUCTION_PRESET_ID, AiInstructionPreset.DEFAULT_PRESET_ID)
+            ?: AiInstructionPreset.DEFAULT_PRESET_ID
+    }
+
+    fun setActiveAiInstructionPresetId(id: String) {
+        prefs.edit().putString(KEY_ACTIVE_AI_INSTRUCTION_PRESET_ID, id).apply()
+    }
+
+    fun getActiveAiInstructionPreset(): AiInstructionPreset {
+        val presets = getAiInstructionPresets()
+        val activeId = getActiveAiInstructionPresetId()
+        return presets.firstOrNull { it.id == activeId } ?: AiInstructionPreset.DEFAULT
     }
 
     // ==========================================

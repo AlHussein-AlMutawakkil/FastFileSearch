@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.automirrored.filled.WrapText
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
@@ -31,7 +32,18 @@ import androidx.compose.material.icons.filled.TableRows
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.SearchUiState
+import com.example.fastfilesearch.ai.AiBackendType
+import com.example.fastfilesearch.ui.designsystem.AppMonochromeSwitch
 import com.example.fastfilesearch.ui.designsystem.AppNavigationRow
 import com.example.fastfilesearch.ui.designsystem.AppSectionCard
 import com.example.fastfilesearch.ui.designsystem.AppToggleRow
@@ -60,6 +72,8 @@ fun SettingsScreen(
     licenseLabel: String = "",
     onNavigateToSupportedFormats: () -> Unit,
     onNavigateToAbout: () -> Unit,
+    onNavigateToLocalAi: () -> Unit = {},
+    onToggleAiEnabled: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -82,6 +96,22 @@ fun SettingsScreen(
     }
 
     val statsText = "${uiState.filesCount} ملف، ${uiState.segmentsCount} مقطع"
+    val aiReport = uiState.aiReport
+    val aiStatusLabel = when {
+        aiReport.isImportingModel -> "قيد الاستيراد"
+        aiReport.isLoadingModel -> "قيد التحميل"
+        aiReport.isGenerating -> "قيد التشغيل"
+        aiReport.importedModel != null -> "جاهز"
+        else -> "غير مُعدّ"
+    }
+    val aiExecutionLabel = when (aiReport.activeBackend) {
+        AiBackendType.GPU -> "GPU"
+        AiBackendType.CPU -> "CPU"
+        null -> "GPU / CPU"
+    }
+    val aiModelSubtitle = aiReport.importedModel?.let {
+        "${it.fileName} (${it.formattedSize}) • Google LiteRT-LM ($aiExecutionLabel)"
+    } ?: "Google LiteRT-LM • إدارة ملف النموذج المحلي (.litertlm / .task)"
 
     Column(
         modifier = modifier
@@ -101,7 +131,54 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Card 1: المجلدات والفهرسة
+            // Card 1 (TOP): الذكاء الاصطناعي (مطابق لتصميم وضع الطيران في One UI)
+            AppSectionCard {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onNavigateToLocalAi)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column(modifier = Modifier.padding(end = 12.dp)) {
+                                Text(
+                                    text = "الذكاء الاصطناعي",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "توليد تقارير ذكية وتلخيص نتائج البحث محلياً بدون إنترنت.",
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        }
+
+                        AppMonochromeSwitch(
+                            checked = uiState.isAiEnabled,
+                            onCheckedChange = onToggleAiEnabled
+                        )
+                    }
+                }
+            }
+
+            // Card 2: المجلدات والفهرسة
             AppSectionCard {
                 item {
                     AppNavigationRow(
@@ -253,7 +330,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Card 5: الصيغ المدعومة وحول التطبيق (منفصلة)
+            // Card 6: الصيغ المدعومة وحول التطبيق (منفصلة)
             AppSectionCard {
                 item {
                     AppNavigationRow(

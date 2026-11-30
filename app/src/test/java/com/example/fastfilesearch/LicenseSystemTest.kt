@@ -116,7 +116,7 @@ class LicenseSystemTest {
         assertEquals(LicenseStatus.INVALID, res1.status)
 
         // 2. Tamper signature
-        val tamperedSig = if (parts[2].endsWith("X")) parts[2].dropLast(1) + "Y" else parts[2].dropLast(1) + "X"
+        val tamperedSig = if (parts[2].startsWith("A")) "B" + parts[2].drop(1) else "A" + parts[2].drop(1)
         val codeWithTamperedSig = "${parts[0]}.${parts[1]}.$tamperedSig"
         val res2 = LicenseVerifier.verify(codeWithTamperedSig, testId, pubBase64)
         assertEquals(LicenseStatus.INVALID, res2.status)

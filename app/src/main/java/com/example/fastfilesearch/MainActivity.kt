@@ -195,6 +195,34 @@ class MainActivity : FragmentActivity() {
                                 onSelectAllRows = { viewModel.selectAllRows(it) },
                                 onSelectAllCells = { viewModel.selectAllCells(it) },
                                 onClearSelection = { viewModel.clearSelection() },
+                                onSelectResultsTab = { tab, displayed, sig ->
+                                    viewModel.onSelectResultsTab(tab, displayed, sig)
+                                },
+                                onChangeAiReportStyle = { style, displayed, sig ->
+                                    viewModel.onChangeAiReportStyle(style, displayed, sig)
+                                },
+                                onRegenerateAiReport = { displayed, sig ->
+                                    viewModel.onRegenerateAiReport(displayed, sig)
+                                },
+                                onProceedDespiteLowRam = { displayed, sig ->
+                                    viewModel.onProceedDespiteLowRam(displayed, sig)
+                                },
+                                onStopAiGeneration = { viewModel.onStopAiGeneration() },
+                                onImportAiModel = { uri, displayed, sig ->
+                                    viewModel.onImportAiModel(uri, displayed, sig)
+                                },
+                                onRemoveAiModel = { viewModel.onRemoveAiModel() },
+                                onUnloadAiModel = { viewModel.onUnloadAiModel() },
+                                onToggleAiEnabled = { viewModel.onToggleAiEnabled(it) },
+                                onSelectAiInstructionPreset = { preset, displayed, sig ->
+                                    viewModel.onSelectAiInstructionPreset(preset, displayed, sig)
+                                },
+                                onSaveAiInstructionPreset = { preset, displayed, sig ->
+                                    viewModel.onSaveAiInstructionPreset(preset, displayed, sig)
+                                },
+                                onDeleteAiInstructionPreset = { presetId, displayed, sig ->
+                                    viewModel.onDeleteAiInstructionPreset(presetId, displayed, sig)
+                                },
                                 lockManager = lockManager
                             )
                         }
@@ -219,8 +247,20 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) {
+            viewModel.onUnloadAiModel()
             lockManager.onAppBackgrounded()
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        viewModel.onTrimMemory(level)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        viewModel.onUnloadAiModel()
     }
 
     private fun handleIntent(intent: Intent?) {

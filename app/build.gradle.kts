@@ -22,10 +22,14 @@ android {
         applicationId = "com.example.fastfilesearch"
         minSdk = 26
         targetSdk = 37
-        versionCode = 600
-        versionName = "6.0.0"
+        versionCode = 700
+        versionName = "7.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -95,6 +99,9 @@ dependencies {
     implementation("org.apache.poi:poi-ooxml:5.2.5")
     implementation(libs.poi.scratchpad)
     implementation(libs.jackcess)
+
+    // Local On-Device LLM Runtime (Google LiteRT-LM, 100% offline)
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

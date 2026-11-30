@@ -86,3 +86,12 @@
 -dontwarn org.osgi.framework.BundleContext
 -dontwarn org.osgi.framework.FrameworkUtil
 -dontwarn org.osgi.framework.ServiceReference
+
+# Google AI Edge LiteRT-LM & LiteRT JNI callbacks / reflection
+-keep class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
+-keep class com.google.ai.edge.litert.** { *; }
+-dontwarn com.google.ai.edge.litert.**
+
+# Local AI Models, Enums, and Engine
+-keep class com.example.fastfilesearch.ai.** { *; }

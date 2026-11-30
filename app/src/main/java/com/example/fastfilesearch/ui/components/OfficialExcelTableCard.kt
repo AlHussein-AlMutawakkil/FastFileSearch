@@ -974,7 +974,8 @@ internal fun ExcelTableDataRow(
     onViewRecord: ((RecordDetailData) -> Unit)?,
     onToggleRowSelection: ((SelectedRowData) -> Unit)?,
     onToggleCellSelection: ((SelectedCellData) -> Unit)?,
-    onCellDetailClick: (ExcelCellDetailDialogInfo) -> Unit
+    onCellDetailClick: (ExcelCellDetailDialogInfo) -> Unit,
+    isHighlightedFromCitation: Boolean = false
 ) {
     val appColors = LocalAppColors.current
     val highlightBg = if (isDark) Color(0xFF3D351A) else Color(0xFFFFECB3)
@@ -1004,6 +1005,8 @@ internal fun ExcelTableDataRow(
     val isEven = rowIndex % 2 == 0
     val rowBg = if (isRowSelected) {
         appColors.textPrimary.copy(alpha = 0.08f)
+    } else if (isHighlightedFromCitation) {
+        if (isDark) Color(0xFF332D1B) else Color(0xFFFFF4D1)
     } else if (isEven) {
         colors.tableBg
     } else {

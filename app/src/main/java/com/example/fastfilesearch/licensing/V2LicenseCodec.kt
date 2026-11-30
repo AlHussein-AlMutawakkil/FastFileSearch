@@ -203,7 +203,7 @@ object V2LicenseCodec {
         else -> "other"
     }
 
-    fun encodeAppVersionCompact(appVersion: String, versionCodeFallback: Int = 600): Int {
+    fun encodeAppVersionCompact(appVersion: String, versionCodeFallback: Int = 700): Int {
         val parts = appVersion.trim()
             .substringBefore(" ")
             .substringBefore("-")

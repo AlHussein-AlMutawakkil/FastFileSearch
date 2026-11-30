@@ -77,6 +77,7 @@ fun WordPdfGroupedCard(
     searchFilter: SearchFilter = SearchFilter(),
     isExpanded: Boolean? = null,
     onToggleExpanded: (() -> Unit)? = null,
+    isHighlightedFromCitation: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -278,6 +279,8 @@ fun WordPdfGroupedCard(
 
                 val bodyBg = if (isSelected) {
                     appColors.controlActiveBackground.copy(alpha = 0.12f)
+                } else if (isHighlightedFromCitation) {
+                    if (isDark) Color(0xFF332D1B) else Color(0xFFFFF4D1)
                 } else {
                     appColors.cardBackground
                 }
