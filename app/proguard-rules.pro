@@ -95,3 +95,15 @@
 
 # Local AI Models, Enums, and Engine
 -keep class com.example.fastfilesearch.ai.** { *; }
+
+# C++ llama.cpp JNI Bridge and Callbacks
+-keep class com.example.fastfilesearch.ai.LlamaCppNativeBridge { *; }
+-keep class com.example.fastfilesearch.ai.LlamaStreamCallback { *; }
+-keepclassmembers class com.example.fastfilesearch.ai.LlamaCppNativeBridge {
+    native <methods>;
+}
+-keepclassmembers class * implements com.example.fastfilesearch.ai.LlamaStreamCallback {
+    public void onTokenBytes(byte[]);
+    public void onComplete();
+    public void onError(java.lang.String);
+}

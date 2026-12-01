@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,12 +17,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
@@ -60,13 +61,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.fastfilesearch.ai.AiBackendType
 import com.example.fastfilesearch.ai.AiInstructionPreset
 import com.example.fastfilesearch.ai.AiReportStyle
 import com.example.fastfilesearch.ai.AiReportUiState
@@ -184,8 +189,7 @@ fun AiReportTabContent(
                         onShowMessage("تعذر فتح نافذة حفظ الملف")
                     }
                 },
-                onSelectInstructionPreset = onSelectInstructionPreset,
-                onNavigateToAiSettings = onNavigateToAiSettings
+                onSelectInstructionPreset = onSelectInstructionPreset
             )
 
             // 2. Single Continuous Card: "تقرير الذكاء الاصطناعي"
@@ -222,8 +226,7 @@ private fun AiUnifiedToolbarCard(
     onCopyReport: () -> Unit,
     onShareReport: () -> Unit,
     onExportText: () -> Unit,
-    onSelectInstructionPreset: ((AiInstructionPreset) -> Unit)? = null,
-    onNavigateToAiSettings: (() -> Unit)? = null
+    onSelectInstructionPreset: ((AiInstructionPreset) -> Unit)? = null
 ) {
     val colors = LocalAppColors.current
     val context = LocalContext.current
@@ -345,21 +348,14 @@ private fun AiUnifiedToolbarCard(
                         val isSelected = preset.id == aiState.activeInstructionPreset.id
                         DropdownMenuItem(
                             text = {
-                                Column {
-                                    Text(
-                                        text = preset.title,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) colors.controlActiveBackground else colors.textPrimary,
-                                        fontSize = 13.sp
-                                    )
-                                    Text(
-                                        text = preset.instructions.replace("\n", " ").trim(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontSize = 11.sp,
-                                        color = colors.textSecondary
-                                    )
-                                }
+                                Text(
+                                    text = preset.title,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) colors.controlActiveBackground else colors.textPrimary,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             },
                             onClick = {
                                 showPresetMenu = false
@@ -367,48 +363,30 @@ private fun AiUnifiedToolbarCard(
                             }
                         )
                     }
-
-                    if (onNavigateToAiSettings != null) {
-                        HorizontalDivider(color = colors.divider)
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "⚙️ إدارة وتخصيص التعليمات...",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.textPrimary
-                                )
-                            },
-                            onClick = {
-                                showPresetMenu = false
-                                onNavigateToAiSettings()
-                            }
-                        )
-                    }
                 }
             }
         }
 
-        // Row 2: Action Buttons & AI Settings Shortcut
+        // Row 2: Action Buttons & Compact Inline RAM Bar in one unified row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Action Buttons
+            // Action Buttons (Right in RTL)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (aiState.isGenerating) {
                     // Stop Button
                     Row(
                         modifier = Modifier
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(colors.controlActiveBackground)
                             .clickable(onClick = onStopGeneration)
-                            .padding(horizontal = 10.dp),
+                            .padding(horizontal = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -420,7 +398,7 @@ private fun AiUnifiedToolbarCard(
                         )
                         Text(
                             text = "إيقاف",
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = colors.controlActiveContent
                         )
@@ -459,56 +437,152 @@ private fun AiUnifiedToolbarCard(
                 )
             }
 
-            // Quick shortcut icon to AI settings
-            if (onNavigateToAiSettings != null) {
-                Row(
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onNavigateToAiSettings)
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "إعدادات الذكاء الاصطناعي",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "الإعدادات",
-                        fontSize = 12.sp,
-                        color = colors.textSecondary
-                    )
-                }
+            // Compact inline RAM indicator (Left in RTL, same row as action buttons)
+            val usedRamBytes = (liveRamStatus.totalRamBytes - liveRamStatus.availableRamBytes).coerceAtLeast(0L)
+            CompactInlineRamIndicator(
+                usedBytes = usedRamBytes,
+                totalBytes = liveRamStatus.totalRamBytes,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Generation / loading progress indicator only (full card width)
+        if (aiState.isGenerating || aiState.isLoadingModel) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape),
+                color = colors.controlActiveBackground,
+                trackColor = colors.divider
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactInlineRamIndicator(
+    usedBytes: Long,
+    totalBytes: Long,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalAppColors.current
+
+    val rawRatio = if (totalBytes > 0L) {
+        (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    val animatedRatio by animateFloatAsState(
+        targetValue = rawRatio,
+        animationSpec = tween(durationMillis = 350),
+        label = "inlineRamRatio"
+    )
+
+    val usedPercent = (rawRatio * 100).toInt().coerceIn(0, 100)
+    val usedGbDouble = usedBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+    val totalGbDouble = totalBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+
+    val usedGbStr = String.format(Locale.US, "%.1f", usedGbDouble)
+    val totalGbStr = if (kotlin.math.abs(totalGbDouble - kotlin.math.round(totalGbDouble)) < 0.08) {
+        kotlin.math.round(totalGbDouble).toLong().toString()
+    } else {
+        String.format(Locale.US, "%.1f", totalGbDouble)
+    }
+
+    val targetColor = when {
+        rawRatio > 0.88f -> Color(0xFFE53935)
+        rawRatio > 0.75f -> Color(0xFFFFA000)
+        else -> Color(0xFF2979FF)
+    }
+    val animatedBarColor by animateColorAsState(
+        targetValue = targetColor,
+        animationSpec = tween(durationMillis = 350),
+        label = "inlineRamBarColor"
+    )
+
+    val sizeAnnotated = buildAnnotatedString {
+        withStyle(
+            SpanStyle(
+                color = colors.textPrimary,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        ) {
+            append(usedGbStr)
+        }
+        withStyle(
+            SpanStyle(
+                color = colors.textSecondary,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Normal
+            )
+        ) {
+            append(" GB/")
+        }
+        withStyle(
+            SpanStyle(
+                color = colors.textPrimary,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        ) {
+            append(totalGbStr)
+        }
+        withStyle(
+            SpanStyle(
+                color = colors.textSecondary,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Normal
+            )
+        ) {
+            append(" GB")
+        }
+    }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "$usedPercent%",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false
+            )
+
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = sizeAnnotated,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
-        // Live dynamic RAM bar directly under the buttons, and generation progress indicator below it
-        if (aiState.isGenerating || aiState.isLoadingModel) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val usedRamBytes = (liveRamStatus.totalRamBytes - liveRamStatus.availableRamBytes).coerceAtLeast(0L)
-                AppRamUsageBar(
-                    usedBytes = usedRamBytes,
-                    totalBytes = liveRamStatus.totalRamBytes,
-                    showTitle = false,
-                    compact = true,
-                    horizontalPadding = 0
-                )
-
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape),
-                    color = colors.controlActiveBackground,
-                    trackColor = colors.divider
-                )
-            }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(colors.segmentedContainer.copy(alpha = 0.6f)),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction = animatedRatio.coerceAtLeast(0.02f))
+                    .fillMaxHeight()
+                    .background(animatedBarColor.copy(alpha = 0.52f))
+            )
         }
     }
 }
@@ -525,7 +599,7 @@ private fun AiToolbarIconButton(
 
     Box(
         modifier = modifier
-            .size(38.dp)
+            .size(36.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(colors.subCardBackground)
             .clickable(enabled = enabled, onClick = onClick),
@@ -535,7 +609,7 @@ private fun AiToolbarIconButton(
             imageVector = icon,
             contentDescription = label,
             tint = if (enabled) colors.textPrimary else colors.textSecondary.copy(alpha = 0.4f),
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(17.dp)
         )
     }
 }
@@ -594,25 +668,45 @@ private fun SingleAiReportCard(
                 )
             }
 
-            when {
-                aiState.isGenerating -> {
-                    Text(
-                        text = "جارٍ التوليد...",
-                        fontSize = 12.sp,
-                        color = colors.textSecondary
-                    )
+            val backendShortText = when {
+                aiState.activeBackend == AiBackendType.GPU -> "GPU"
+                aiState.activeBackend == AiBackendType.CPU -> "CPU"
+                model?.isGguf == true -> "CPU"
+                else -> null
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                when {
+                    aiState.isGenerating -> {
+                        Text(
+                            text = "جارٍ التوليد...",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+                    }
+                    aiState.isLoadingModel -> {
+                        Text(
+                            text = "جارٍ التهيئة...",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+                    }
+                    aiState.isFromCache -> {
+                        Text(
+                            text = "محفوظ",
+                            fontSize = 12.sp,
+                            color = colors.textSecondary
+                        )
+                    }
                 }
-                aiState.isLoadingModel -> {
+                if (backendShortText != null) {
                     Text(
-                        text = "جارٍ التهيئة...",
+                        text = backendShortText,
                         fontSize = 12.sp,
-                        color = colors.textSecondary
-                    )
-                }
-                aiState.isFromCache -> {
-                    Text(
-                        text = "محفوظ",
-                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = colors.textSecondary
                     )
                 }
@@ -741,32 +835,6 @@ private fun SingleAiReportCard(
                     AiMarkdownSanitizer.sanitizeForDisplay(aiState.generatedReportText)
                 }
 
-                // Fallback note (e.g. CPU fallback if GPU was unavailable)
-                val fallbackNote = aiState.backendFallbackNote
-                if (!fallbackNote.isNullOrBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.subCardBackground)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Memory,
-                            contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = fallbackNote,
-                            fontSize = 11.5.sp,
-                            color = colors.textSecondary
-                        )
-                    }
-                }
-
                 when {
                     sanitizedReport.isNotBlank() -> {
                         RtlMarkdownReportView(
@@ -858,7 +926,7 @@ private fun NoModelPromptContent(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "يتطلب توليد التقرير الذكي استيراد نموذج ذكاء اصطناعي محلي يعمل بدون إنترنت (.litertlm أو .task).",
+            text = "يتطلب توليد التقرير الذكي استيراد نموذج ذكاء اصطناعي محلي يعمل بدون إنترنت (.litertlm أو .task أو .gguf).",
             fontSize = 13.5.sp,
             lineHeight = 21.sp,
             color = colors.textSecondary,

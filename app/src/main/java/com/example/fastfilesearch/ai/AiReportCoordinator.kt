@@ -409,7 +409,7 @@ class AiReportCoordinator(
             // Check RAM and resolve safe KV token limits when model is not already loaded in RAM
             val ramStatus = if (!engine.isModelLoaded()) {
                 withContext(computeDispatcher) {
-                    memoryChecker.checkMemoryForModel(model.sizeBytes)
+                    memoryChecker.checkMemoryForModel(model.sizeBytes, isGguf = model.isGguf)
                 }.also {
                     if (activeContextToken != contextSnapshotToken) return@launch
                 }
@@ -500,14 +500,12 @@ class AiReportCoordinator(
                     when (event) {
                         is AiEngineStreamEvent.BackendSelected -> {
                             selectedBackend = event.backend
-                            fallbackNote = event.fallbackReason?.let {
-                                "تعذر تفعيل GPU على هذا الجهاز، تم التحويل تلقائياً إلى المعالج المركزي (CPU)."
-                            }
+                            fallbackNote = null
                             _state.update {
                                 it.copy(
                                     isLoadingModel = false,
                                     activeBackend = event.backend,
-                                    backendFallbackNote = fallbackNote
+                                    backendFallbackNote = null
                                 )
                             }
                         }

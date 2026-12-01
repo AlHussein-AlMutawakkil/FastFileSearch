@@ -215,19 +215,6 @@ fun AiInstructionsScreen(
                                     .padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Text(
-                                    text = "توجيهات وأوامر الذكاء الاصطناعي",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.textPrimary
-                                )
-                                Text(
-                                    text = "اكتب أسلوب التحليل والتركيز المطلوب من النموذج أثناء إعداد التقرير:",
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    color = colors.textSecondary
-                                )
-
                                 OutlinedTextField(
                                     value = formTitle,
                                     onValueChange = { formTitle = it },
@@ -462,14 +449,6 @@ fun AiInstructionsScreen(
                             }
                         }
                     }
-
-                    Text(
-                        text = "تحدد التعليمات أسلوب التحليل وأوامر النظام للذكاء الاصطناعي. يمكنك اختيار أحد القوالب أو إضافة تعليمات جديدة حسب تخصصك بنقر زر (+) في الأعلى.",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
                 }
             }
         }

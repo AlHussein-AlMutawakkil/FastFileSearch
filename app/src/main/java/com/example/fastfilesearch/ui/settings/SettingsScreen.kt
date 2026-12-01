@@ -104,14 +104,9 @@ fun SettingsScreen(
         aiReport.importedModel != null -> "جاهز"
         else -> "غير مُعدّ"
     }
-    val aiExecutionLabel = when (aiReport.activeBackend) {
-        AiBackendType.GPU -> "GPU"
-        AiBackendType.CPU -> "CPU"
-        null -> "GPU / CPU"
-    }
     val aiModelSubtitle = aiReport.importedModel?.let {
-        "${it.fileName} (${it.formattedSize}) • Google LiteRT-LM ($aiExecutionLabel)"
-    } ?: "Google LiteRT-LM • إدارة ملف النموذج المحلي (.litertlm / .task)"
+        "${it.fileName} (${it.formattedSize})"
+    } ?: "غير مُعدّ"
 
     Column(
         modifier = modifier
@@ -162,7 +157,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "توليد تقارير ذكية وتلخيص نتائج البحث محلياً بدون إنترنت.",
+                                    text = "توليد تقارير ذكية وتلخيص نتائج البحث محلياً.",
                                     fontSize = 13.sp,
                                     lineHeight = 18.sp,
                                     color = colors.textSecondary
@@ -250,7 +245,7 @@ fun SettingsScreen(
                 item {
                     AppToggleRow(
                         title = "تمديد العمود الواحد في الجداول",
-                        subtitle = "ملء عرض الشاشة بالكامل عند وجود عمود واحد",
+                        subtitle = "ملء العرض للعمود الواحد",
                         checked = uiState.stretchSingleColumn,
                         onCheckedChange = onToggleStretchSingleColumn,
                         icon = Icons.AutoMirrored.Filled.FormatAlignRight
@@ -260,7 +255,7 @@ fun SettingsScreen(
                 item {
                     AppToggleRow(
                         title = "عرض جميع الصفوف مباشرة",
-                        subtitle = "إظهار كامل صفوف الجدول دون الحاجة لزر عرض المزيد",
+                        subtitle = "إظهار كامل صفوف  دون عرض المزيد",
                         checked = uiState.showAllRows,
                         onCheckedChange = onToggleShowAllRows,
                         icon = Icons.Default.TableRows
@@ -270,7 +265,7 @@ fun SettingsScreen(
                 item {
                     AppToggleRow(
                         title = "نسخ عمودي بأسماء الأعمدة",
-                        subtitle = "نسخ الصفوف بتنسيق رأسي (اسم العمود: القيمة)",
+                        subtitle = "نسخ الصفوف بتنسيق",
                         checked = uiState.verticalCopyFormat,
                         onCheckedChange = onToggleVerticalCopyFormat,
                         icon = Icons.Default.ContentCopy
@@ -280,7 +275,7 @@ fun SettingsScreen(
                 item {
                     AppToggleRow(
                         title = "توسيع نص الخلية بالكامل",
-                        subtitle = "عرض النص كاملاً داخل الخلية دون اقتصاره على أربعة أسطر",
+                        subtitle = "عرض النص كاملاً داخل الخلية",
                         checked = uiState.expandFullCellText,
                         onCheckedChange = onToggleExpandFullCellText,
                         icon = Icons.AutoMirrored.Filled.WrapText

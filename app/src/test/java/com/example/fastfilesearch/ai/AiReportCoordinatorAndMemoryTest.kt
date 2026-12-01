@@ -65,6 +65,7 @@ class AiReportCoordinatorAndMemoryTest {
     private class FakeAiMemoryChecker(
         var ramStatus: RamStatus
     ) : AiMemoryChecker {
+        override fun checkMemoryForModel(modelSizeBytes: Long, isGguf: Boolean): RamStatus = ramStatus
         override fun checkMemoryForModel(modelSizeBytes: Long): RamStatus = ramStatus
     }
 

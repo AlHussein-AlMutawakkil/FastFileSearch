@@ -9,7 +9,9 @@ import com.example.fastfilesearch.ai.AiReportCoordinator
 import com.example.fastfilesearch.ai.AiReportStyle
 import com.example.fastfilesearch.ai.AiReportUiState
 import com.example.fastfilesearch.ai.AndroidAiMemoryChecker
+import com.example.fastfilesearch.ai.HybridLocalAiEngine
 import com.example.fastfilesearch.ai.LiteRtLmLocalAiEngine
+import com.example.fastfilesearch.ai.LlamaCppLocalAiEngine
 import com.example.fastfilesearch.ai.LocalAiModelManager
 import com.example.fastfilesearch.ai.SearchResultsTab
 import com.example.fastfilesearch.licensing.LicenseManager
@@ -73,11 +75,17 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     private val searchEngine = SearchEngine(application)
     private val aiModelManager = LocalAiModelManager(application)
-    private val aiEngine = LiteRtLmLocalAiEngine(application)
+    private val memoryChecker = AndroidAiMemoryChecker(application)
+    private val liteRtEngine = LiteRtLmLocalAiEngine(application)
+    private val llamaEngine = LlamaCppLocalAiEngine(memoryChecker = memoryChecker)
+    private val aiEngine = HybridLocalAiEngine(
+        liteRtEngine = liteRtEngine,
+        llamaEngine = llamaEngine
+    )
     private val aiCoordinator = AiReportCoordinator(
         scope = viewModelScope,
         engine = aiEngine,
-        memoryChecker = AndroidAiMemoryChecker(application),
+        memoryChecker = memoryChecker,
         initialModel = aiModelManager.getImportedModel(),
         initialInstructionPresets = searchEngine.getAiInstructionPresets(),
         initialActivePresetId = searchEngine.getActiveAiInstructionPresetId()

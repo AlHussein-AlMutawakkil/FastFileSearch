@@ -18,17 +18,51 @@ android {
         version = release(37)
     }
 
+    ndkVersion = "30.0.16248370"
+
     defaultConfig {
         applicationId = "com.example.fastfilesearch"
         minSdk = 26
         targetSdk = 37
-        versionCode = 700
-        versionName = "7.0.0"
+        versionCode = 710
+        versionName = "7.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DANDROID_STL=c++_shared",
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DCMAKE_C_FLAGS_DEBUG=-O3 -DNDEBUG",
+                    "-DCMAKE_CXX_FLAGS_DEBUG=-O3 -DNDEBUG",
+                    "-DBUILD_SHARED_LIBS=OFF",
+                    "-DGGML_BACKEND_DL=OFF",
+                    "-DLLAMA_BUILD_TESTS=OFF",
+                    "-DLLAMA_BUILD_EXAMPLES=OFF",
+                    "-DLLAMA_BUILD_TOOLS=OFF",
+                    "-DLLAMA_BUILD_SERVER=OFF",
+                    "-DLLAMA_BUILD_COMMON=OFF",
+                    "-DLLAMA_CURL=OFF",
+                    "-DGGML_OPENMP=OFF",
+                    "-DGGML_NATIVE=OFF",
+                    "-DGGML_CPU_KLEIDIAI=OFF",
+                    "-DGGML_CPU_ARM_ARCH=armv8-a"
+                )
+                cFlags += listOf("-O3", "-DNDEBUG", "-march=armv8-a")
+                cppFlags += listOf("-std=c++17", "-O3", "-DNDEBUG", "-march=armv8-a")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            version = "3.31.6"
+            path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 

@@ -22,10 +22,16 @@ data class LocalAiModelInfo(
 ) {
     val formattedSize: String
         get() = TableCellHelper.formatFileSize(sizeBytes)
+
+    val isGguf: Boolean
+        get() = formatExtension.equals("gguf", ignoreCase = true)
+
+    val engineDisplayName: String
+        get() = if (isGguf) "C++ llama.cpp" else "Google LiteRT-LM"
 }
 
 object LocalModelValidator {
-    val SUPPORTED_MODEL_EXTENSIONS = setOf("litertlm", "task")
+    val SUPPORTED_MODEL_EXTENSIONS = setOf("litertlm", "task", "gguf")
 
     fun getExtension(fileName: String): String {
         val lastDot = fileName.lastIndexOf('.')
@@ -41,9 +47,10 @@ object LocalModelValidator {
     }
 
     fun sanitizeFileName(rawName: String): String {
-        val trimmed = rawName.trim().ifEmpty { "local_model.litertlm" }
+        val ext = getExtension(rawName).ifEmpty { "litertlm" }
+        val trimmed = rawName.trim().ifEmpty { "local_model.$ext" }
         val replaced = trimmed.replace(Regex("[^\\p{L}\\p{Nd}._-]"), "_")
-        return replaced.takeLast(120).ifEmpty { "local_model.litertlm" }
+        return replaced.takeLast(120).ifEmpty { "local_model.$ext" }
     }
 }
 
@@ -65,6 +72,22 @@ class LocalAiModelManager(context: Context) {
         private const val LITERT_CACHE_DIR = "litertlm_cache"
         private const val BUFFER_SIZE = 256 * 1024
         private const val STORAGE_SAFETY_MARGIN_BYTES = 64L * 1024L * 1024L
+
+        fun validateGgufHeader(file: File): Boolean {
+            if (!file.exists() || file.length() < 4L) return false
+            return try {
+                file.inputStream().use { stream ->
+                    val magic = ByteArray(4)
+                    val read = stream.read(magic)
+                    read == 4 && magic[0] == 'G'.code.toByte() &&
+                            magic[1] == 'G'.code.toByte() &&
+                            magic[2] == 'U'.code.toByte() &&
+                            magic[3] == 'F'.code.toByte()
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     private val appContext = context.applicationContext
@@ -168,6 +191,17 @@ class LocalAiModelManager(context: Context) {
             if (copiedBytes <= 0L) {
                 tempFile.delete()
                 return@withContext Result.failure(IllegalStateException("الملف المختار فارغ"))
+            }
+
+            // GGUF Magic Header validation: check first 4 bytes ('G','G','U','F')
+            if (ext.equals("gguf", ignoreCase = true)) {
+                val isValid = validateGgufHeader(tempFile)
+                if (!isValid) {
+                    tempFile.delete()
+                    return@withContext Result.failure(
+                        IllegalArgumentException("الملف المختار ليس ملف GGUF صالحاً أو أنه تالف (بصمة الملف غير متطابقة).")
+                    )
+                }
             }
 
             val finalFile = File(dir, safeName)

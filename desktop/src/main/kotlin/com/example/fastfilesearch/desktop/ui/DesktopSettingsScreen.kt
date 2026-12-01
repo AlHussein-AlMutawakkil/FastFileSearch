@@ -322,7 +322,7 @@ fun DesktopSettingsScreen(
 
                 ToggleSettingRow(
                     title = "توسيع نص الخلية بالكامل",
-                    subtitle = "عرض النص كاملاً داخل الخلية دون اقتصاره على 4 أسطر",
+                    subtitle = "عرض النص كاملاً داخل الخلية",
                     checked = expandFullCellText,
                     onToggle = onToggleExpandFullCellText
                 )
