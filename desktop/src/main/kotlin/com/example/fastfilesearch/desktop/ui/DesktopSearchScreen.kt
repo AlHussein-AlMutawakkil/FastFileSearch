@@ -50,6 +50,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
@@ -126,6 +127,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.fastfilesearch.desktop.ai.DesktopAiInstructionPreset
+import com.example.fastfilesearch.desktop.ai.DesktopAiReportStyle
+import com.example.fastfilesearch.desktop.ai.DesktopAiReportUiState
+import com.example.fastfilesearch.desktop.ai.DesktopSearchResultsTab
 import com.example.fastfilesearch.desktop.export.DesktopExcelExporter
 import com.example.fastfilesearch.desktop.model.DesktopSearchResponse
 import com.example.fastfilesearch.desktop.model.FileResultGroup
@@ -212,7 +217,16 @@ fun DesktopSearchScreen(
     onResultsSummaryChange: (Int, Int) -> Unit = { _, _ -> },
     searchResponse: DesktopSearchResponse? = null,
     typeCounts: Map<String, Int>? = null,
-    onLoadMoreForFile: (String) -> Unit = {}
+    onLoadMoreForFile: (String) -> Unit = {},
+    isAiEnabled: Boolean = false,
+    aiState: DesktopAiReportUiState = DesktopAiReportUiState(),
+    onSelectResultsTab: (DesktopSearchResultsTab) -> Unit = {},
+    onChangeAiReportStyle: (DesktopAiReportStyle) -> Unit = {},
+    onRegenerateAiReport: () -> Unit = {},
+    onStopAiGeneration: () -> Unit = {},
+    onProceedAiLowRam: () -> Unit = {},
+    onPickAiModel: () -> Unit = {},
+    onSelectAiInstructionPreset: (DesktopAiInstructionPreset) -> Unit = {}
 ) {
     val colors = LocalDesktopColors.current
     val scope = rememberCoroutineScope()
@@ -914,6 +928,52 @@ fun DesktopSearchScreen(
                     }
                 }
             }
+
+            if (isAiEnabled) {
+                Row(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(DesktopDesignTokens.ControlCornerRadius))
+                        .background(colors.subCardBackground)
+                        .border(1.dp, colors.divider, RoundedCornerShape(DesktopDesignTokens.ControlCornerRadius))
+                        .padding(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    DesktopSearchResultsTab.entries.forEach { tab ->
+                        val isSelected = aiState.activeTab == tab
+                        val itemIcon = if (tab == DesktopSearchResultsTab.TABLE) {
+                            Icons.Outlined.TableChart
+                        } else {
+                            Icons.Default.AutoAwesome
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isSelected) colors.cardBackground else Color.Transparent)
+                                .clickable { onSelectResultsTab(tab) }
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = itemIcon,
+                                contentDescription = null,
+                                tint = if (isSelected) colors.textPrimary else colors.textSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = tab.displayNameArabic,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) colors.textPrimary else colors.textSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Bar 2: Single Contextual Command Bar (Normal Existing-Format Chips + Commands OR Selection Bar)
@@ -1242,145 +1302,162 @@ fun DesktopSearchScreen(
             }
 
             else -> {
-                val displayedCount = effectiveResults.size
-                val fileCount = groupedResults.size
-                val summaryLine = if (totalMatchesCount > displayedCount) {
-                    "تم العثور على $totalMatchesCount نتيجة في $fileCount ملف (معروض $displayedCount)"
-                } else {
-                    "تم العثور على $totalMatchesCount نتيجة في $fileCount ملف"
-                }
-
-                Text(
-                    text = summaryLine,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary
-                )
-
-                // Split Pane: Results List + Collapsible Details Pane
-                Row(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .onGloballyPositioned { coords ->
-                                if (coords.isAttached) viewportCoordsRef[0] = coords
-                            }
-                            .focusRequester(resultsFocusRequester)
-                            .focusable()
-                    ) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize().padding(end = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(bottom = 14.dp)
-                        ) {
-                            items(groupedResults, key = { it.fileUri }) { group ->
-                                val isExpanded = DesktopFileExpansionStateHelper.isExpanded(group.fileUri, collapsedFileUris)
-                                DesktopFileResultCard(
-                                    group = group,
-                                    query = searchQuery,
-                                    searchFilter = searchFilter,
-                                    isExpanded = isExpanded,
-                                    showAllRows = showAllRows,
-                                    stretchSingleColumn = stretchSingleColumn,
-                                    expandFullCellText = expandFullCellText,
-                                    verticalCopyFormat = verticalCopyFormat,
-                                    selectionState = selectionState,
-                                    expandedSheets = expandedSheets,
-                                    viewportBoundsProvider = { viewportCoordsRef[0]?.unclippedBoundsInRoot() },
-                                    onRegisterBoundsResolver = { key, fn ->
-                                        if (fn == null) boundsResolvers.remove(key) else boundsResolvers[key] = fn
-                                    },
-                                    onRegisterLiveSheet = { key, model ->
-                                        if (model == null) liveSheetModels.remove(key) else liveSheetModels[key] = model
-                                    },
-                                    onExpandSheet = { sheetKey -> expandedSheets = expandedSheets + sheetKey },
-                                    onSelectionStateChange = { newState ->
-                                        selectionState = newState
-                                        resultsFocusRequester.requestFocus()
-                                    },
-                                    onRequestKeyboardFocus = { resultsFocusRequester.requestFocus() },
-                                    onToggleExpanded = {
-                                        collapsedFileUris = DesktopFileExpansionStateHelper.toggleFile(
-                                            group.fileUri,
-                                            collapsedFileUris
-                                        )
-                                    },
-                                    onOpenFile = {
-                                        val res = DesktopSystemActions.openFile(group.fileUri)
-                                        if (res.isFailure) {
-                                            statusMessage = "تعذر فتح الملف: ${res.exceptionOrNull()?.message}"
-                                        }
-                                    },
-                                    onRevealInExplorer = {
-                                        val res = DesktopSystemActions.revealInExplorer(group.fileUri)
-                                        if (res.isFailure) {
-                                            statusMessage = "تعذر فتح موقع الملف: ${res.exceptionOrNull()?.message}"
-                                        }
-                                    },
-                                    onExportFileToExcel = {
-                                        val base = group.fileName.substringBeforeLast('.').ifBlank { "ملف" }
-                                        exportResultsToExcel(group.results, base)
-                                    },
-                                    onShowFileDetails = {
-                                        fileDetailsTarget = FileDetailsTarget(
-                                            fileUri = group.fileUri,
-                                            fileName = group.fileName,
-                                            matchesCount = group.totalMatchesCount
-                                        )
-                                    },
-                                    onExportSelection = { exportAutoContextToExcel() },
-                                    onLoadMore = { onLoadMoreForFile(group.fileUri) },
-                                    onCopyText = { text ->
-                                        DesktopSystemActions.copyToClipboard(text)
-                                    },
-                                    onViewRowDetail = { res -> rowDetailTarget = res },
-                                    onViewCellDetail = { cellData ->
-                                        cellDetailTarget = CellDetailTarget(
-                                            title = cellData.columnName,
-                                            subtitle = "${cellData.fileName} • ${cellData.sheetName} • صف ${cellData.rowNumber}",
-                                            text = cellData.value,
-                                            query = searchQuery
-                                        )
-                                    },
-                                    onViewSnippetDetail = { res ->
-                                        cellDetailTarget = CellDetailTarget(
-                                            title = res.fileName,
-                                            subtitle = res.location,
-                                            text = res.snippet,
-                                            query = res.query
-                                        )
-                                    }
-                                )
-                            }
-                        }
-
-                        VerticalScrollbar(
-                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                            adapter = rememberScrollbarAdapter(listState)
+                if (isAiEnabled && aiState.activeTab == DesktopSearchResultsTab.AI) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        DesktopAiReportTabContent(
+                            query = searchQuery,
+                            displayedResults = effectiveResults,
+                            aiState = aiState,
+                            onChangeStyle = onChangeAiReportStyle,
+                            onRegenerate = onRegenerateAiReport,
+                            onStopGeneration = onStopAiGeneration,
+                            onProceedDespiteLowRam = onProceedAiLowRam,
+                            onPickModelClick = onPickAiModel,
+                            onSelectInstructionPreset = onSelectAiInstructionPreset,
+                            onShowMessage = { msg -> statusMessage = msg }
                         )
                     }
+                } else {
+                    val displayedCount = effectiveResults.size
+                    val fileCount = groupedResults.size
+                    val summaryLine = if (totalMatchesCount > displayedCount) {
+                        "تم العثور على $totalMatchesCount نتيجة في $fileCount ملف (معروض $displayedCount)"
+                    } else {
+                        "تم العثور على $totalMatchesCount نتيجة في $fileCount ملف"
+                    }
 
-                    AnimatedVisibility(
-                        visible = showDetailsPane,
-                        enter = fadeIn() + expandHorizontally(),
-                        exit = fadeOut() + shrinkHorizontally()
+                    Text(
+                        text = summaryLine,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary
+                    )
+
+                    // Split Pane: Results List + Collapsible Details Pane
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        DesktopDetailsPane(
-                            preview = selectedPreview,
-                            query = searchQuery,
-                            searchFilter = searchFilter,
-                            verticalCopyFormat = verticalCopyFormat,
-                            onCopyText = { text ->
-                                DesktopSystemActions.copyToClipboard(text)
-                            },
-                            onOpenFullRowModal = { res -> rowDetailTarget = res },
-                            onClose = { showDetailsPane = false }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .onGloballyPositioned { coords ->
+                                    if (coords.isAttached) viewportCoordsRef[0] = coords
+                                }
+                                .focusRequester(resultsFocusRequester)
+                                .focusable()
+                        ) {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize().padding(end = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(bottom = 14.dp)
+                            ) {
+                                items(groupedResults, key = { it.fileUri }) { group ->
+                                    val isExpanded = DesktopFileExpansionStateHelper.isExpanded(group.fileUri, collapsedFileUris)
+                                    DesktopFileResultCard(
+                                        group = group,
+                                        query = searchQuery,
+                                        searchFilter = searchFilter,
+                                        isExpanded = isExpanded,
+                                        showAllRows = showAllRows,
+                                        stretchSingleColumn = stretchSingleColumn,
+                                        expandFullCellText = expandFullCellText,
+                                        verticalCopyFormat = verticalCopyFormat,
+                                        selectionState = selectionState,
+                                        expandedSheets = expandedSheets,
+                                        viewportBoundsProvider = { viewportCoordsRef[0]?.unclippedBoundsInRoot() },
+                                        onRegisterBoundsResolver = { key, fn ->
+                                            if (fn == null) boundsResolvers.remove(key) else boundsResolvers[key] = fn
+                                        },
+                                        onRegisterLiveSheet = { key, model ->
+                                            if (model == null) liveSheetModels.remove(key) else liveSheetModels[key] = model
+                                        },
+                                        onExpandSheet = { sheetKey -> expandedSheets = expandedSheets + sheetKey },
+                                        onSelectionStateChange = { newState ->
+                                            selectionState = newState
+                                            resultsFocusRequester.requestFocus()
+                                        },
+                                        onRequestKeyboardFocus = { resultsFocusRequester.requestFocus() },
+                                        onToggleExpanded = {
+                                            collapsedFileUris = DesktopFileExpansionStateHelper.toggleFile(
+                                                group.fileUri,
+                                                collapsedFileUris
+                                            )
+                                        },
+                                        onOpenFile = {
+                                            val res = DesktopSystemActions.openFile(group.fileUri)
+                                            if (res.isFailure) {
+                                                statusMessage = "تعذر فتح الملف: ${res.exceptionOrNull()?.message}"
+                                            }
+                                        },
+                                        onRevealInExplorer = {
+                                            val res = DesktopSystemActions.revealInExplorer(group.fileUri)
+                                            if (res.isFailure) {
+                                                statusMessage = "تعذر فتح موقع الملف: ${res.exceptionOrNull()?.message}"
+                                            }
+                                        },
+                                        onExportFileToExcel = {
+                                            val base = group.fileName.substringBeforeLast('.').ifBlank { "ملف" }
+                                            exportResultsToExcel(group.results, base)
+                                        },
+                                        onShowFileDetails = {
+                                            fileDetailsTarget = FileDetailsTarget(
+                                                fileUri = group.fileUri,
+                                                fileName = group.fileName,
+                                                matchesCount = group.totalMatchesCount
+                                            )
+                                        },
+                                        onExportSelection = { exportAutoContextToExcel() },
+                                        onLoadMore = { onLoadMoreForFile(group.fileUri) },
+                                        onCopyText = { text ->
+                                            DesktopSystemActions.copyToClipboard(text)
+                                        },
+                                        onViewRowDetail = { res -> rowDetailTarget = res },
+                                        onViewCellDetail = { cellData ->
+                                            cellDetailTarget = CellDetailTarget(
+                                                title = cellData.columnName,
+                                                subtitle = "${cellData.fileName} • ${cellData.sheetName} • صف ${cellData.rowNumber}",
+                                                text = cellData.value,
+                                                query = searchQuery
+                                            )
+                                        },
+                                        onViewSnippetDetail = { res ->
+                                            cellDetailTarget = CellDetailTarget(
+                                                title = res.fileName,
+                                                subtitle = res.location,
+                                                text = res.snippet,
+                                                query = res.query
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
+                            VerticalScrollbar(
+                                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                                adapter = rememberScrollbarAdapter(listState)
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = showDetailsPane,
+                            enter = fadeIn() + expandHorizontally(),
+                            exit = fadeOut() + shrinkHorizontally()
+                        ) {
+                            DesktopDetailsPane(
+                                preview = selectedPreview,
+                                query = searchQuery,
+                                searchFilter = searchFilter,
+                                verticalCopyFormat = verticalCopyFormat,
+                                onCopyText = { text ->
+                                    DesktopSystemActions.copyToClipboard(text)
+                                },
+                                onOpenFullRowModal = { res -> rowDetailTarget = res },
+                                onClose = { showDetailsPane = false }
+                            )
+                        }
                     }
                 }
             }

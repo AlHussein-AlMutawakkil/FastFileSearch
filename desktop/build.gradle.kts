@@ -6,14 +6,23 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    }
+}
+
 kotlin {
-    jvmToolchain(17)
+    jvmToolchain(21)
 }
 
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
+
+    // Offline on-device LiteRT-LM (.litertlm / .task) runtime alongside local llama.cpp (.gguf)
+    implementation("com.google.ai.edge.litertlm:litertlm-jvm:0.16.1")
 
     // Strictly offline local database, document parsers, and Excel exporter
     implementation(libs.sqlite.jdbc)
@@ -30,7 +39,14 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.example.fastfilesearch.desktop.MainKt"
-        jvmArgs("-Dfile.encoding=UTF-8", "-Xmx1024m")
+        javaHome = javaToolchains.launcherFor {
+            languageVersion.set(JavaLanguageVersion.of(21))
+        }.get().metadata.installationPath.asFile.absolutePath
+        jvmArgs("-Dfile.encoding=UTF-8", "-Xmx2048m")
+
+        buildTypes.release.proguard {
+            isEnabled.set(false)
+        }
 
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)

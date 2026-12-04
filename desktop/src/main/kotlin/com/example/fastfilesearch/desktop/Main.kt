@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -32,11 +33,13 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +72,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.example.fastfilesearch.desktop.ai.DesktopAiBackendType
+import com.example.fastfilesearch.desktop.ai.DesktopAiModelManager
+import com.example.fastfilesearch.desktop.ai.DesktopAiReportCoordinator
+import com.example.fastfilesearch.desktop.ai.DesktopHybridLocalAiEngine
+import com.example.fastfilesearch.desktop.ai.DesktopLiteRtLmEngine
+import com.example.fastfilesearch.desktop.ai.DesktopLlamaCppEngine
+import com.example.fastfilesearch.desktop.ai.WindowsDesktopAiMemoryChecker
 import com.example.fastfilesearch.desktop.engine.DesktopFolderWatcher
 import com.example.fastfilesearch.desktop.engine.DesktopSearchEngine
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockManager
@@ -80,6 +90,8 @@ import com.example.fastfilesearch.desktop.model.SearchMethod
 import com.example.fastfilesearch.desktop.model.SearchResult
 import com.example.fastfilesearch.desktop.model.Workspace
 import com.example.fastfilesearch.desktop.ui.DesktopAboutScreen
+import com.example.fastfilesearch.desktop.ui.DesktopAiFileDialogs
+import com.example.fastfilesearch.desktop.ui.DesktopAiSettingsScreen
 import com.example.fastfilesearch.desktop.ui.DesktopDesignTokens
 import com.example.fastfilesearch.desktop.ui.DesktopHelpScreen
 import com.example.fastfilesearch.desktop.ui.DesktopLockScreen
@@ -107,6 +119,7 @@ import javax.swing.UIManager
 private enum class DesktopTab(val title: String, val icon: ImageVector) {
     SEARCH("البحث", Icons.Outlined.Search),
     WORKSPACES("المجلدات", Icons.Outlined.FolderOpen),
+    AI("الذكاء الاصطناعي", Icons.Default.AutoAwesome),
     SETTINGS("الإعدادات", Icons.Outlined.Settings),
     HELP("المساعدة", Icons.AutoMirrored.Outlined.HelpOutline),
     ABOUT("حول التطبيق", Icons.Outlined.Info)
@@ -283,6 +296,35 @@ private fun DesktopMainShell(
     val scope = rememberCoroutineScope()
     val lockMode by appLockManager.lockModeFlow.collectAsState()
 
+    val aiModelManager = remember { DesktopAiModelManager() }
+    val aiMemoryChecker = remember { WindowsDesktopAiMemoryChecker() }
+    val aiEngine = remember {
+        DesktopHybridLocalAiEngine(
+            liteRtEngine = DesktopLiteRtLmEngine(
+                cacheDirProvider = { aiModelManager.getLiteRtCacheDir() }
+            ),
+            llamaEngine = DesktopLlamaCppEngine(
+                memoryChecker = aiMemoryChecker
+            )
+        )
+    }
+    val aiCoordinator = remember(scope) {
+        DesktopAiReportCoordinator(
+            scope = scope,
+            engine = aiEngine,
+            memoryChecker = aiMemoryChecker,
+            initialModel = aiModelManager.getImportedModel(),
+            initialInstructionPresets = aiModelManager.getInstructionPresets(),
+            initialActivePresetId = aiModelManager.getActiveInstructionPresetId()
+        )
+    }
+    DisposableEffect(aiCoordinator) {
+        onDispose { aiCoordinator.release() }
+    }
+    var isAiEnabled by remember { mutableStateOf(aiModelManager.isAiEnabled()) }
+    val aiState by aiCoordinator.state.collectAsState()
+    var aiImportErrorMessage by remember { mutableStateOf<String?>(null) }
+
     var currentTab by remember { mutableStateOf(DesktopTab.SEARCH) }
     var workspaces by remember { mutableStateOf(searchEngine.getAllWorkspaces()) }
     var activeWorkspaceId by remember { mutableStateOf(searchEngine.getActiveWorkspaceId()) }
@@ -384,6 +426,39 @@ private fun DesktopMainShell(
         activeWorkspaceId
     ) {
         unfilteredSearchTypeCounts = emptyMap()
+    }
+
+    LaunchedEffect(searchQuery, searchFilter, activeWorkspaceId) {
+        aiCoordinator.onSearchContextInvalidated()
+    }
+
+    val pickAndImportAiModel: () -> Unit = {
+        val selectedFile = DesktopAiFileDialogs.pickAiModelFile(ownerWindow as? java.awt.Frame)
+        if (selectedFile != null) {
+            scope.launch {
+                aiCoordinator.updateImportProgress(true, 0f, "جارٍ التحقق من ملف النموذج...")
+                try {
+                    val imported = aiModelManager.importModelFile(selectedFile) { progress, status ->
+                        aiCoordinator.updateImportProgress(true, progress, status)
+                    }
+                    aiCoordinator.onModelUpdated(
+                        model = imported,
+                        query = searchQuery,
+                        searchFilter = searchFilter,
+                        displayedResults = searchResults
+                    )
+                } catch (t: Throwable) {
+                    aiCoordinator.updateImportProgress(false, 0f, "")
+                    aiCoordinator.onModelUpdated(
+                        model = aiModelManager.getImportedModel(),
+                        query = searchQuery,
+                        searchFilter = searchFilter,
+                        displayedResults = searchResults
+                    )
+                    aiImportErrorMessage = t.localizedMessage ?: "تعذر استيراد ملف النموذج"
+                }
+            }
+        }
     }
 
     // Smart-debounced live search with active query cancellation
@@ -527,7 +602,7 @@ private fun DesktopMainShell(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = "الإصدار المكتبي",
+                                    text = "الإصدار ${DesktopDesignTokens.DESKTOP_APP_VERSION}",
                                     fontSize = 11.sp,
                                     color = colors.textSecondary,
                                     maxLines = 1
@@ -671,6 +746,49 @@ private fun DesktopMainShell(
                                         }
                                     }
                                 }
+                            },
+                            isAiEnabled = isAiEnabled,
+                            aiState = aiState,
+                            onSelectResultsTab = { tab ->
+                                aiCoordinator.selectTab(
+                                    tab = tab,
+                                    query = searchQuery,
+                                    searchFilter = searchFilter,
+                                    displayedResults = searchResults
+                                )
+                            },
+                            onChangeAiReportStyle = { style ->
+                                aiCoordinator.changeReportStyle(
+                                    style = style,
+                                    query = searchQuery,
+                                    searchFilter = searchFilter,
+                                    displayedResults = searchResults
+                                )
+                            },
+                            onRegenerateAiReport = {
+                                aiCoordinator.regenerateReport(
+                                    query = searchQuery,
+                                    searchFilter = searchFilter,
+                                    displayedResults = searchResults
+                                )
+                            },
+                            onStopAiGeneration = { aiCoordinator.stopGeneration() },
+                            onProceedAiLowRam = {
+                                aiCoordinator.proceedDespiteLowRam(
+                                    query = searchQuery,
+                                    searchFilter = searchFilter,
+                                    displayedResults = searchResults
+                                )
+                            },
+                            onPickAiModel = pickAndImportAiModel,
+                            onSelectAiInstructionPreset = { preset ->
+                                aiModelManager.setActiveInstructionPresetId(preset.id)
+                                aiCoordinator.changeInstructionPreset(
+                                    preset = preset,
+                                    query = searchQuery,
+                                    searchFilter = searchFilter,
+                                    displayedResults = searchResults
+                                )
                             }
                         )
                     }
@@ -767,6 +885,56 @@ private fun DesktopMainShell(
                         )
                     }
 
+                    DesktopTab.AI -> {
+                        DesktopAiSettingsScreen(
+                            aiState = aiState,
+                            isAiEnabled = isAiEnabled,
+                            onToggleAiEnabled = { enabled ->
+                                isAiEnabled = enabled
+                                aiModelManager.setAiEnabled(enabled)
+                                if (!enabled) {
+                                    aiCoordinator.onSearchContextInvalidated()
+                                    aiCoordinator.onUnloadRequested()
+                                }
+                            },
+                            onPickModelClick = pickAndImportAiModel,
+                            onRemoveModelClick = {
+                                scope.launch {
+                                    aiModelManager.removeModel()
+                                    aiCoordinator.onModelUpdated(
+                                        model = null,
+                                        query = searchQuery,
+                                        searchFilter = searchFilter,
+                                        displayedResults = searchResults
+                                    )
+                                }
+                            },
+                            onUnloadModelClick = if (aiEngine.isModelLoaded()) {
+                                { aiCoordinator.onUnloadRequested() }
+                            } else {
+                                null
+                            },
+                            onSelectPreset = { preset ->
+                                aiModelManager.setActiveInstructionPresetId(preset.id)
+                                aiCoordinator.changeInstructionPreset(
+                                    preset = preset,
+                                    query = searchQuery,
+                                    searchFilter = searchFilter,
+                                    displayedResults = searchResults
+                                )
+                            },
+                            onSavePreset = { preset ->
+                                val updatedList = aiModelManager.saveInstructionPreset(preset)
+                                aiModelManager.setActiveInstructionPresetId(preset.id)
+                                aiCoordinator.setInstructionPresets(updatedList, preset.id)
+                            },
+                            onDeletePreset = { presetId ->
+                                val (updatedList, newActiveId) = aiModelManager.deleteInstructionPreset(presetId)
+                                aiCoordinator.setInstructionPresets(updatedList, newActiveId)
+                            }
+                        )
+                    }
+
                     DesktopTab.SETTINGS -> {
                         DesktopSettingsScreen(
                             appLockManager = appLockManager,
@@ -808,6 +976,33 @@ private fun DesktopMainShell(
             }
         }
 
+        if (aiImportErrorMessage != null) {
+            AlertDialog(
+                onDismissRequest = { aiImportErrorMessage = null },
+                containerColor = colors.cardBackground,
+                shape = RoundedCornerShape(DesktopDesignTokens.CardCornerRadius),
+                title = {
+                    Text(
+                        text = "تعذر استيراد النموذج",
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                },
+                text = {
+                    Text(
+                        text = aiImportErrorMessage.orEmpty(),
+                        fontSize = 13.5.sp,
+                        color = colors.textSecondary
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { aiImportErrorMessage = null }) {
+                        Text("حسناً", color = colors.controlActiveBackground, fontWeight = FontWeight.Bold)
+                    }
+                }
+            )
+        }
+
         // Bottom Windows 11 Status Bar (28.dp)
         DesktopStatusBar(
             indexProgress = indexProgress,
@@ -817,7 +1012,11 @@ private fun DesktopMainShell(
             filesCount = stats.first,
             segmentsCount = stats.second,
             resultsSummary = if (searchQuery.isNotBlank() && resultsSummary.first > 0) resultsSummary else null,
-            selectionSummary = selectionSummary
+            selectionSummary = selectionSummary,
+            hasAiModel = aiState.importedModel != null,
+            aiBackend = aiState.activeBackend,
+            aiHardwareLabel = aiState.activeHardwareLabel,
+            isAiLoadingModel = aiState.isLoadingModel
         )
     }
     }
@@ -910,7 +1109,11 @@ private fun DesktopStatusBar(
     filesCount: Int,
     segmentsCount: Int,
     resultsSummary: Pair<Int, Int>?,
-    selectionSummary: String?
+    selectionSummary: String?,
+    hasAiModel: Boolean = false,
+    aiBackend: DesktopAiBackendType? = null,
+    aiHardwareLabel: String? = null,
+    isAiLoadingModel: Boolean = false
 ) {
     val colors = LocalDesktopColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1004,6 +1207,51 @@ private fun DesktopStatusBar(
                     fontSize = 11.5.sp,
                     color = colors.textSecondary
                 )
+
+                if (hasAiModel) {
+                    val aiStatusText = when {
+                        aiBackend == DesktopAiBackendType.GPU -> "AI: GPU"
+                        aiBackend == DesktopAiBackendType.CPU -> "AI: CPU"
+                        isAiLoadingModel -> "AI: تهيئة..."
+                        else -> "AI: جاهز"
+                    }
+                    val aiTooltip = buildString {
+                        when (aiBackend) {
+                            DesktopAiBackendType.GPU -> append("الذكاء الاصطناعي يعمل بتسريع الرسوميات (GPU)")
+                            DesktopAiBackendType.CPU -> append("الذكاء الاصطناعي يعمل على المعالج المركزي (CPU)")
+                            null -> append("الذكاء الاصطناعي جاهز (يفضّل GPU تلقائياً عند التشغيل)")
+                        }
+                        aiHardwareLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                            append("\n").append(label)
+                        }
+                    }
+                    Box(modifier = Modifier.width(1.dp).height(13.dp).background(colors.divider))
+                    FluentTooltip(aiTooltip) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when (aiBackend) {
+                                            DesktopAiBackendType.GPU -> Color(0xFF1E7E34)
+                                            DesktopAiBackendType.CPU -> colors.textSecondary.copy(alpha = 0.7f)
+                                            null -> colors.textSecondary.copy(alpha = 0.4f)
+                                        }
+                                    )
+                            )
+                            Text(
+                                text = aiStatusText,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textSecondary
+                            )
+                        }
+                    }
+                }
             }
         }
     }
