@@ -3,9 +3,10 @@ package com.example.fastfilesearch.database
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
-import android.database.sqlite.SQLiteStatement
 import android.util.Log
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.SupportSQLiteStatement
 import com.example.fastfilesearch.model.FileSegment
 import com.example.fastfilesearch.model.IndexedFileRecord
 import com.example.fastfilesearch.model.SearchFilter
@@ -13,19 +14,27 @@ import com.example.fastfilesearch.model.SearchMethod
 import com.example.fastfilesearch.model.SearchResult
 import com.example.fastfilesearch.model.Workspace
 import com.example.fastfilesearch.util.ArabicNormalizer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.io.Closeable
+import java.util.Arrays
 
-class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
-    context.applicationContext,
-    DATABASE_NAME,
-    null,
-    DATABASE_VERSION
-) {
+class SearchDatabaseHelper internal constructor(
+    context: Context,
+    private val dbName: String = DATABASE_NAME,
+    private val keyProvider: AppDatabaseKeyProvider = AppDatabaseKeyManager.fromContext(context),
+    autoInitialize: Boolean = true
+) : Closeable {
+
+    private val appContext = context.applicationContext
 
     companion object {
         private const val TAG = "SearchDatabaseHelper"
-        private const val DATABASE_NAME = "fast_file_search.db"
+        const val DATABASE_NAME = "fast_file_search.db"
         // Version 5: Re-queue .csv / text files for tabular CSV + Windows-1256 re-indexing without losing workspaces
-        private const val DATABASE_VERSION = 5
+        const val DATABASE_VERSION = 5
 
         const val TABLE_WORKSPACES = "workspaces"
         const val COL_WS_ID = "id"
@@ -58,30 +67,171 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
         @Volatile
         private var instance: SearchDatabaseHelper? = null
 
-        fun getInstance(context: Context): SearchDatabaseHelper {
-            return instance ?: synchronized(this) {
-                instance ?: SearchDatabaseHelper(context).also { instance = it }
+        fun getInstance(context: Context, autoInitialize: Boolean = true): SearchDatabaseHelper {
+            val helper = instance ?: synchronized(this) {
+                instance ?: SearchDatabaseHelper(
+                    context = context,
+                    autoInitialize = autoInitialize
+                ).also { instance = it }
             }
+            if (autoInitialize) {
+                helper.ensureInitialized()
+            }
+            return helper
         }
     }
 
     @Volatile
     private var isUsingFts5: Boolean? = null
 
-    override fun onConfigure(db: SQLiteDatabase) {
-        super.onConfigure(db)
-        try {
-            db.enableWriteAheadLogging()
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to enable write-ahead logging (WAL)", e)
+    @Volatile
+    private var openHelper: SupportSQLiteOpenHelper? = null
+
+    @Volatile
+    private var initializationError: String? = null
+
+    private val _initProgress = MutableStateFlow(
+        DatabaseInitProgress(message = "جاري تجهيز قاعدة البيانات...", fraction = null)
+    )
+    val initProgressFlow: StateFlow<DatabaseInitProgress> = _initProgress.asStateFlow()
+
+    init {
+        if (autoInitialize) {
+            initializeSafely()
         }
     }
 
-    override fun onCreate(db: SQLiteDatabase) {
-        createTables(db)
+    @Synchronized
+    fun ensureInitialized(): Boolean {
+        if (openHelper != null && initializationError == null) return true
+        if (openHelper == null && initializationError == null) {
+            initializeSafely()
+        }
+        return openHelper != null && initializationError == null
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    @Synchronized
+    fun getInitializationError(): String? = initializationError
+
+    @Synchronized
+    fun isReady(): Boolean = openHelper != null && initializationError == null
+
+    @Synchronized
+    fun retryInitialization(): Boolean {
+        if (openHelper != null && initializationError == null) return true
+        closeOpenHelperQuietly()
+        initializationError = null
+        initializeSafely()
+        return openHelper != null && initializationError == null
+    }
+
+    @Synchronized
+    private fun initializeSafely() {
+        val dbFile = appContext.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+
+        var rawHexBytes: ByteArray? = null
+        var dek: ByteArray? = null
+        try {
+            _initProgress.value = DatabaseInitProgress(
+                message = "جاري تهيئة محرك التشفير ومفتاح الأمان...",
+                fraction = 0.05f
+            )
+            AppDatabaseMigration.ensureNativeLoaded()
+
+            val hasNonEmptyDb = dbFile.exists() && dbFile.isFile && dbFile.length() > 0L
+            val isPlaintext = DatabaseMigrationFileSupport.isPlaintextSqliteDatabase(dbFile)
+            if (hasNonEmptyDb && !isPlaintext && !keyProvider.hasStoredKey()) {
+                throw AppDatabaseEncryptionException(
+                    "قاعدة بيانات الفهرس مشفّرة بالفعل، لكن ملف مفتاح التشفير مفقود من التخزين الداخلي."
+                )
+            }
+
+            dek = keyProvider.getOrCreateDatabaseKey()
+            AppDatabaseMigration.migratePlaintextToEncryptedIfNeeded(
+                dbFile = dbFile,
+                dek = dek,
+                onProgress = { _initProgress.value = it }
+            )
+
+            _initProgress.value = DatabaseInitProgress(
+                message = "جاري فتح قاعدة البيانات المشفّرة...",
+                fraction = 0.98f
+            )
+            rawHexBytes = AppDatabaseKeyManager.formatSqlCipherRawHexKeyBytes(dek)
+            val callback = object : SupportSQLiteOpenHelper.Callback(DATABASE_VERSION) {
+                override fun onConfigure(db: SupportSQLiteDatabase) {
+                    try {
+                        if (!db.isWriteAheadLoggingEnabled) {
+                            db.enableWriteAheadLogging()
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to enable write-ahead logging (WAL)", e)
+                    }
+                }
+
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    createTables(db)
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    handleUpgrade(db, oldVersion, newVersion)
+                }
+            }
+
+            val config = SupportSQLiteOpenHelper.Configuration.builder(appContext)
+                .name(dbName)
+                .callback(callback)
+                .build()
+
+            val factory = SupportOpenHelperFactory(rawHexBytes.copyOf(), null, true)
+            val helper = factory.create(config)
+            // Trigger initial key check/creation immediately so any mismatch is surfaced safely
+            val db = helper.writableDatabase
+            db.query("SELECT COUNT(*) FROM sqlite_master").use { it.moveToFirst() }
+            openHelper = helper
+            initializationError = null
+            _initProgress.value = DatabaseInitProgress(
+                message = "تم تجهيز قاعدة البيانات بنجاح.",
+                fraction = 1.0f
+            )
+        } catch (t: Throwable) {
+            Log.e(TAG, "Encrypted database initialization failed", t)
+            closeOpenHelperQuietly()
+            initializationError = if (t is AppDatabaseEncryptionException) {
+                t.message
+            } else {
+                "تعذّر فتح قاعدة بيانات الفهرس المشفّرة: ${t.localizedMessage ?: t.message}"
+            }
+        } finally {
+            dek?.let { Arrays.fill(it, 0) }
+            rawHexBytes?.let { Arrays.fill(it, 0) }
+        }
+    }
+
+    private fun closeOpenHelperQuietly() {
+        try {
+            openHelper?.close()
+        } catch (_: Throwable) {
+        }
+        openHelper = null
+    }
+
+    override fun close() {
+        synchronized(this) {
+            closeOpenHelperQuietly()
+        }
+    }
+
+    private val readableDatabase: SupportSQLiteDatabase
+        get() = openHelper?.readableDatabase
+            ?: throw AppDatabaseEncryptionException(initializationError ?: "قاعدة البيانات غير مهيأة.")
+
+    private val writableDatabase: SupportSQLiteDatabase
+        get() = openHelper?.writableDatabase
+            ?: throw AppDatabaseEncryptionException(initializationError ?: "قاعدة البيانات غير مهيأة.")
+
+    private fun handleUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
         Log.i(TAG, "Upgrading database from $oldVersion to $newVersion")
         if (oldVersion == 4 && newVersion >= 5) {
             try {
@@ -114,7 +264,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
         createTables(db)
     }
 
-    private fun createTables(db: SQLiteDatabase) {
+    private fun createTables(db: SupportSQLiteDatabase) {
         // 1. Workspaces table
         db.execSQL(
             """
@@ -210,7 +360,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
         isUsingFts5 = false
     }
 
-    private fun probeFts5(db: SQLiteDatabase): Boolean {
+    private fun probeFts5(db: SupportSQLiteDatabase): Boolean {
         return try {
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS _probe_fts5 USING fts5(x);")
             db.execSQL("DROP TABLE IF EXISTS _probe_fts5;")
@@ -221,7 +371,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    private fun probeFts4Unicode61(db: SQLiteDatabase): Boolean {
+    private fun probeFts4Unicode61(db: SupportSQLiteDatabase): Boolean {
         return try {
             db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS _probe_fts4 USING fts4(x, tokenize=unicode61);")
             db.execSQL("DROP TABLE IF EXISTS _probe_fts4;")
@@ -232,14 +382,13 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    private fun checkIsFts5(db: SQLiteDatabase): Boolean {
+    private fun checkIsFts5(db: SupportSQLiteDatabase): Boolean {
         isUsingFts5?.let { return it }
 
         var usingFts5 = false
         try {
-            val cursor = db.rawQuery(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name='$TABLE_FTS'",
-                null
+            val cursor = db.query(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='$TABLE_FTS'"
             )
             cursor.use {
                 if (it.moveToFirst()) {
@@ -263,9 +412,8 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val list = mutableListOf<Workspace>()
         try {
             val db = readableDatabase
-            val cursor = db.rawQuery(
-                "SELECT $COL_WS_ID, $COL_WS_NAME, $COL_WS_URI, $COL_WS_ADDED_AT FROM $TABLE_WORKSPACES ORDER BY $COL_WS_ADDED_AT ASC",
-                null
+            val cursor = db.query(
+                "SELECT $COL_WS_ID, $COL_WS_NAME, $COL_WS_URI, $COL_WS_ADDED_AT FROM $TABLE_WORKSPACES ORDER BY $COL_WS_ADDED_AT ASC"
             )
             cursor.use {
                 val idIdx = it.getColumnIndexOrThrow(COL_WS_ID)
@@ -293,7 +441,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
     fun getWorkspace(id: String): Workspace? {
         try {
             val db = readableDatabase
-            val cursor = db.rawQuery(
+            val cursor = db.query(
                 "SELECT $COL_WS_ID, $COL_WS_NAME, $COL_WS_URI, $COL_WS_ADDED_AT FROM $TABLE_WORKSPACES WHERE $COL_WS_ID = ?",
                 arrayOf(id)
             )
@@ -322,7 +470,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 put(COL_WS_URI, workspace.uri)
                 put(COL_WS_ADDED_AT, workspace.addedAt)
             }
-            db.insertWithOnConflict(TABLE_WORKSPACES, null, cv, SQLiteDatabase.CONFLICT_REPLACE) >= 0
+            db.insert(TABLE_WORKSPACES, SQLiteDatabase.CONFLICT_REPLACE, cv) >= 0
         } catch (e: Exception) {
             Log.e(TAG, "Failed inserting workspace ${workspace.name}", e)
             false
@@ -335,7 +483,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
             val cv = ContentValues().apply {
                 put(COL_WS_NAME, newName)
             }
-            db.update(TABLE_WORKSPACES, cv, "$COL_WS_ID = ?", arrayOf(id)) > 0
+            db.update(TABLE_WORKSPACES, SQLiteDatabase.CONFLICT_ABORT, cv, "$COL_WS_ID = ?", arrayOf(id)) > 0
         } catch (e: Exception) {
             Log.e(TAG, "Failed renaming workspace $id", e)
             false
@@ -397,8 +545,11 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
             } else {
                 "SELECT $COL_FILE_URI, $COL_FILE_WS_ID, $COL_FILE_NAME, $COL_MIME_TYPE, $COL_FILE_SIZE, $COL_LAST_MODIFIED, $COL_INDEXED_AT FROM $TABLE_FILES"
             }
-            val args = if (workspaceId != null) arrayOf(workspaceId) else null
-            val cursor = db.rawQuery(sql, args)
+            val cursor = if (workspaceId != null) {
+                db.query(sql, arrayOf(workspaceId))
+            } else {
+                db.query(sql)
+            }
             cursor.use {
                 val uriIdx = it.getColumnIndexOrThrow(COL_FILE_URI)
                 val wsIdx = it.getColumnIndexOrThrow(COL_FILE_WS_ID)
@@ -472,8 +623,8 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
     ) {
         val db = writableDatabase
         db.beginTransaction()
-        var statement: SQLiteStatement? = null
-        var shStatement: SQLiteStatement? = null
+        var statement: SupportSQLiteStatement? = null
+        var shStatement: SupportSQLiteStatement? = null
         try {
             // 1. Delete previous records for this file if existing
             db.delete(TABLE_FILES, "$COL_FILE_URI = ?", arrayOf(record.uri))
@@ -490,7 +641,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 put(COL_LAST_MODIFIED, record.lastModified)
                 put(COL_INDEXED_AT, record.indexedAt)
             }
-            db.insertWithOnConflict(TABLE_FILES, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            db.insert(TABLE_FILES, SQLiteDatabase.CONFLICT_REPLACE, cv)
 
             // 3. Insert sheet headers
             if (sheetHeaders.isNotEmpty()) {
@@ -549,8 +700,8 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save file and segments for ${record.fileName}", e)
         } finally {
-            statement?.close()
-            shStatement?.close()
+            try { statement?.close() } catch (_: Throwable) {}
+            try { shStatement?.close() } catch (_: Throwable) {}
             db.endTransaction()
         }
     }
@@ -588,7 +739,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     private fun getSheetHeadersForFiles(
-        db: SQLiteDatabase,
+        db: SupportSQLiteDatabase,
         fileUris: Set<String>
     ): Map<Pair<String, String>, List<String>> {
         if (fileUris.isEmpty()) return emptyMap()
@@ -601,7 +752,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 FROM $TABLE_SHEET_HEADERS 
                 WHERE $COL_SH_FILE_URI IN ($placeholders)
             """.trimIndent()
-            val cursor = db.rawQuery(sql, chunk.toTypedArray())
+            val cursor = db.query(sql, chunk.toTypedArray())
             cursor.use {
                 val uriIdx = it.getColumnIndexOrThrow(COL_SH_FILE_URI)
                 val sheetIdx = it.getColumnIndexOrThrow(COL_SH_SHEET_NAME)
@@ -621,7 +772,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     private fun enrichSearchResults(
-        db: SQLiteDatabase,
+        db: SupportSQLiteDatabase,
         hits: List<SearchHit>,
         rawQuery: String
     ): List<SearchResult> {
@@ -712,7 +863,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
             val queryArgs = (tokens + additionalArgs + listOf(limit.toString())).toTypedArray()
 
             try {
-                val cursor = db.rawQuery(sql, queryArgs)
+                val cursor = db.query(sql, queryArgs)
                 cursor.use {
                     val idIdx = it.getColumnIndexOrThrow("rowid")
                     val wsIdx = it.getColumnIndexOrThrow(FTS_COL_WS_ID)
@@ -767,7 +918,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
             ftsArgs.add(limit.toString())
 
             try {
-                val cursor = db.rawQuery(sql, ftsArgs.toTypedArray())
+                val cursor = db.query(sql, ftsArgs.toTypedArray())
                 cursor.use {
                     val idIdx = it.getColumnIndexOrThrow("rowid")
                     val wsIdx = it.getColumnIndexOrThrow(FTS_COL_WS_ID)
@@ -802,7 +953,7 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
                         LIMIT ?
                     """.trimIndent()
 
-                    val cursor = db.rawQuery(fallbackSql, fallbackArgs)
+                    val cursor = db.query(fallbackSql, fallbackArgs)
                     cursor.use {
                         val idIdx = it.getColumnIndexOrThrow("rowid")
                         val wsIdx = it.getColumnIndexOrThrow(FTS_COL_WS_ID)
@@ -909,12 +1060,13 @@ class SearchDatabaseHelper(context: Context) : SQLiteOpenHelper(
             } else {
                 "SELECT COUNT(*) FROM $TABLE_FTS"
             }
-            val args = if (workspaceId != null) arrayOf(workspaceId) else null
 
-            db.rawQuery(filesSql, args).use {
+            val filesCursor = if (workspaceId != null) db.query(filesSql, arrayOf(workspaceId)) else db.query(filesSql)
+            filesCursor.use {
                 if (it.moveToFirst()) filesCount = it.getInt(0)
             }
-            db.rawQuery(segmentsSql, args).use {
+            val segmentsCursor = if (workspaceId != null) db.query(segmentsSql, arrayOf(workspaceId)) else db.query(segmentsSql)
+            segmentsCursor.use {
                 if (it.moveToFirst()) segmentsCount = it.getInt(0)
             }
         } catch (e: Exception) {

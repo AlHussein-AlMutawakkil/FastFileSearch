@@ -10,19 +10,46 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.FragmentActivity
+import com.example.fastfilesearch.database.DatabaseInitProgress
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.security.AppLockManager
 import com.example.fastfilesearch.ui.SearchScreen
@@ -124,6 +151,15 @@ class MainActivity : FragmentActivity() {
                                         viewModel.onProcessTextReceived(query)
                                     }
                                 }
+                            )
+                        } else if (uiState.isDatabaseInitializing) {
+                            DatabaseInitializationProgressScreen(
+                                progress = uiState.databaseInitProgress
+                            )
+                        } else if (uiState.databaseError != null) {
+                            DatabaseEncryptionErrorScreen(
+                                errorMessage = uiState.databaseError!!,
+                                onRetry = { viewModel.retryDatabaseInitialization() }
                             )
                         } else {
                             // Folder Picker Contract using SAF
@@ -274,6 +310,141 @@ class MainActivity : FragmentActivity() {
                     pendingProcessText = cleanText
                 } else {
                     viewModel.onProcessTextReceived(cleanText)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DatabaseInitializationProgressScreen(
+    progress: DatabaseInitProgress
+) {
+    val colors = LocalAppColors.current
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.screenBackground)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.cardBackground)
+                    .border(1.dp, colors.divider, RoundedCornerShape(16.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(26.dp),
+                        strokeWidth = 3.dp,
+                        color = colors.controlActiveBackground
+                    )
+                    Text(
+                        text = "تأمين وتجهيز قاعدة البيانات",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val pct = progress.fraction?.let { (it.coerceIn(0f, 1f) * 100).toInt() }
+                    if (pct != null) {
+                        Text(
+                            text = "$pct%",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                    }
+                }
+
+                Text(
+                    text = progress.message,
+                    fontSize = 14.sp,
+                    color = colors.textPrimary
+                )
+
+                if (progress.detail.isNotBlank()) {
+                    Text(
+                        text = progress.detail,
+                        fontSize = 12.5.sp,
+                        color = colors.textSecondary
+                    )
+                }
+
+                val fraction = progress.fraction
+                if (fraction != null) {
+                    LinearProgressIndicator(
+                        progress = { fraction.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = colors.controlActiveBackground,
+                        trackColor = colors.divider
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = colors.controlActiveBackground,
+                        trackColor = colors.divider
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DatabaseEncryptionErrorScreen(
+    errorMessage: String,
+    onRetry: () -> Unit
+) {
+    val colors = LocalAppColors.current
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.screenBackground)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.cardBackground)
+                    .border(1.dp, colors.divider, RoundedCornerShape(16.dp))
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "تعذّر فتح قاعدة البيانات المشفّرة",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = errorMessage,
+                    fontSize = 14.sp,
+                    color = colors.textSecondary,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                )
+                Button(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.controlActiveBackground,
+                        contentColor = colors.controlActiveContent
+                    )
+                ) {
+                    Text("إعادة المحاولة")
                 }
             }
         }

@@ -35,13 +35,17 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -67,8 +71,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
@@ -81,6 +87,7 @@ import com.example.fastfilesearch.desktop.ai.DesktopHybridLocalAiEngine
 import com.example.fastfilesearch.desktop.ai.DesktopLiteRtLmEngine
 import com.example.fastfilesearch.desktop.ai.DesktopLlamaCppEngine
 import com.example.fastfilesearch.desktop.ai.WindowsDesktopAiMemoryChecker
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseInitProgress
 import com.example.fastfilesearch.desktop.engine.DesktopFolderWatcher
 import com.example.fastfilesearch.desktop.engine.DesktopSearchEngine
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockManager
@@ -102,6 +109,7 @@ import com.example.fastfilesearch.desktop.ui.DesktopHelpScreen
 import com.example.fastfilesearch.desktop.ui.DesktopLicenseScreen
 import com.example.fastfilesearch.desktop.ui.DesktopLockScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSearchScreen
+import com.example.fastfilesearch.desktop.ui.DesktopSectionCard
 import com.example.fastfilesearch.desktop.ui.DesktopSettingsScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSystemActions
 import com.example.fastfilesearch.desktop.ui.DesktopWorkspaceDropHelper
@@ -164,9 +172,156 @@ fun main() {
 private fun SafeSearchDesktopApp(ownerWindow: Window? = null) {
     val licenseManager = remember { DesktopLicenseManager() }
     val appLockManager = remember { DesktopAppLockManager() }
-    val searchEngine = remember { DesktopSearchEngine() }
+    var initAttempt by remember { mutableIntStateOf(0) }
+    var isInitializing by remember(initAttempt) { mutableStateOf(true) }
+    var initProgress by remember(initAttempt) {
+        mutableStateOf(DesktopDatabaseInitProgress("جاري تجهيز قاعدة البيانات...", fraction = null))
+    }
+    var searchEngineResult by remember(initAttempt) { mutableStateOf<Result<DesktopSearchEngine>?>(null) }
 
-    DisposableEffect(Unit) {
+    LaunchedEffect(initAttempt) {
+        isInitializing = true
+        searchEngineResult = null
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                DesktopSearchEngine(onProgress = { prog -> initProgress = prog })
+            }
+        }
+        searchEngineResult = result
+        isInitializing = false
+    }
+
+    val windowsDarkHint = remember { detectWindowsDarkTheme() }
+    val fallbackDark = windowsDarkHint ?: isSystemInDarkTheme()
+
+    if (isInitializing || searchEngineResult == null) {
+        ProvideDesktopTheme(isDark = fallbackDark) {
+            val colors = LocalDesktopColors.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.screenBackground)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    DesktopSectionCard(modifier = Modifier.width(460.dp)) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 3.dp,
+                                    color = colors.controlActiveBackground
+                                )
+                                Text(
+                                    text = "تأمين وتجهيز قاعدة البيانات",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val pct = initProgress.fraction?.let { (it.coerceIn(0f, 1f) * 100).toInt() }
+                                if (pct != null) {
+                                    Text(
+                                        text = "$pct%",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = initProgress.message,
+                                fontSize = 13.5.sp,
+                                color = colors.textPrimary
+                            )
+                            if (initProgress.detail.isNotBlank()) {
+                                Text(
+                                    text = initProgress.detail,
+                                    fontSize = 12.sp,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            val frac = initProgress.fraction
+                            if (frac != null) {
+                                LinearProgressIndicator(
+                                    progress = { frac.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = colors.controlActiveBackground,
+                                    trackColor = colors.divider
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = colors.controlActiveBackground,
+                                    trackColor = colors.divider
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val searchEngine = searchEngineResult!!.getOrNull()
+    if (searchEngine == null) {
+        val errorMessage = searchEngineResult!!.exceptionOrNull()?.message
+            ?: "تعذّر تهيئة قاعدة بيانات الفهرس المشفّرة."
+        ProvideDesktopTheme(isDark = fallbackDark) {
+            val colors = LocalDesktopColors.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.screenBackground)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    DesktopSectionCard(modifier = Modifier.width(520.dp)) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "تعذّر فتح قاعدة البيانات المشفّرة",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = errorMessage,
+                                fontSize = 13.5.sp,
+                                color = colors.textSecondary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(onClick = { initAttempt++ }) {
+                                    Text("إعادة المحاولة")
+                                }
+                                OutlinedButton(onClick = { ownerWindow?.dispose() }) {
+                                    Text("إغلاق")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    DisposableEffect(searchEngine) {
         onDispose { searchEngine.close() }
     }
 
@@ -198,7 +353,6 @@ private fun SafeSearchDesktopApp(ownerWindow: Window? = null) {
         }
     }
 
-    val windowsDarkHint = remember { detectWindowsDarkTheme() }
     val systemDark = windowsDarkHint ?: isSystemInDarkTheme()
     val isDark = when (themeMode) {
         "dark" -> true

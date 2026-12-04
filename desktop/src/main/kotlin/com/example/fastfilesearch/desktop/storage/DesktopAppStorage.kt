@@ -26,6 +26,11 @@ object DesktopAppStorage {
         return File(baseDir, "index.db")
     }
 
+    fun getIndexKeyFile(baseDir: File = defaultAppDataDir()): File {
+        baseDir.mkdirs()
+        return File(baseDir, "index.key")
+    }
+
     fun getLicenseFile(baseDir: File = defaultAppDataDir()): File {
         baseDir.mkdirs()
         return File(baseDir, "license.properties")

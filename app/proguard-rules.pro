@@ -23,9 +23,17 @@
 -keep class com.example.fastfilesearch.licensing.** { *; }
 -dontwarn com.example.fastfilesearch.licensing.**
 
-# SQLite and Room / FTS
+# SQLite, SQLCipher, and Room / FTS
 -keep class androidx.sqlite.** { *; }
 -dontwarn androidx.sqlite.**
+-keep,includedescriptorclasses class net.zetetic.database.** { *; }
+-keep,includedescriptorclasses interface net.zetetic.database.** { *; }
+-keepclasseswithmembernames class net.zetetic.database.** {
+    native <methods>;
+}
+-dontwarn net.zetetic.database.**
+-keep class com.example.fastfilesearch.database.** { *; }
+-keep class com.example.fastfilesearch.security.** { *; }
 -keep class * extends androidx.room.RoomDatabase { *; }
 -keep class * extends androidx.room.migration.AutoMigrationSpec { *; }
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }

@@ -15,7 +15,9 @@ jxl = "2.6.12"
 pdfbox = "2.0.27.0"
 pdfboxJvm = "2.0.32"
 poi = "5.2.5"
-sqliteJdbc = "3.47.1.0"
+sqliteJdbc = "3.53.4.0"
+sqlcipherAndroid = "4.21.0"
+androidxSqlite = "2.6.2"
 jna = "5.6.0"
 documentfile = "1.0.1"
 work = "2.10.0"
@@ -57,7 +59,9 @@ pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref
 pdfbox-jvm = { group = "org.apache.pdfbox", name = "pdfbox", version.ref = "pdfboxJvm" }
 poi-ooxml = { group = "org.apache.poi", name = "poi-ooxml", version.ref = "poi" }
 poi-scratchpad = { group = "org.apache.poi", name = "poi-scratchpad", version.ref = "poi" }
-sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
+sqlite-jdbc = { group = "io.github.willena", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
+sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipherAndroid" }
+androidx-sqlite = { group = "androidx.sqlite", name = "sqlite", version.ref = "androidxSqlite" }
 jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 jna-platform = { group = "net.java.dev.jna", name = "jna-platform", version.ref = "jna" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }

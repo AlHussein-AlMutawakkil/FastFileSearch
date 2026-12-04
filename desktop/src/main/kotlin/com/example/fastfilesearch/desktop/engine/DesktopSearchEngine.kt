@@ -1,6 +1,9 @@
 package com.example.fastfilesearch.desktop.engine
 
 import com.example.fastfilesearch.desktop.database.DesktopDatabaseHelper
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseInitProgress
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseKeyManager
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseKeyProvider
 import com.example.fastfilesearch.desktop.model.DesktopSearchResponse
 import com.example.fastfilesearch.desktop.model.FileSegment
 import com.example.fastfilesearch.desktop.model.IndexProgress
@@ -41,7 +44,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * Stores SQLite FTS5 index and preferences under %LOCALAPPDATA%\SafeSearch\.
  */
 class DesktopSearchEngine(
-    private val baseDir: File = DesktopAppStorage.defaultAppDataDir()
+    private val baseDir: File = DesktopAppStorage.defaultAppDataDir(),
+    keyProvider: DesktopDatabaseKeyProvider = DesktopDatabaseKeyManager.forBaseDir(baseDir),
+    onProgress: ((DesktopDatabaseInitProgress) -> Unit)? = null
 ) : Closeable {
 
     companion object {
@@ -58,7 +63,11 @@ class DesktopSearchEngine(
         private const val PARALLEL_WORKERS = 4
     }
 
-    private val dbHelper = DesktopDatabaseHelper(DesktopAppStorage.getIndexDatabaseFile(baseDir))
+    private val dbHelper = DesktopDatabaseHelper(
+        DesktopAppStorage.getIndexDatabaseFile(baseDir),
+        keyProvider,
+        onProgress
+    )
     private val settingsFile = DesktopAppStorage.getSettingsFile(baseDir)
     private val prefsLock = Any()
     private val syncMutex = Mutex()

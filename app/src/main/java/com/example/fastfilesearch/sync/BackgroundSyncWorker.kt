@@ -18,6 +18,11 @@ class BackgroundSyncWorker(
 
     override suspend fun doWork(): Result {
         val searchEngine = SearchEngine(context)
+        val dbError = searchEngine.getDatabaseError()
+        if (dbError != null) {
+            Log.e(TAG, "Skipping background sync because database initialization failed: $dbError")
+            return Result.failure()
+        }
 
         // Check user setting
         if (!searchEngine.isBackgroundSyncEnabled()) {

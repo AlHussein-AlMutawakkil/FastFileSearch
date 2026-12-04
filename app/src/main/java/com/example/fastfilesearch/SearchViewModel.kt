@@ -14,6 +14,7 @@ import com.example.fastfilesearch.ai.LiteRtLmLocalAiEngine
 import com.example.fastfilesearch.ai.LlamaCppLocalAiEngine
 import com.example.fastfilesearch.ai.LocalAiModelManager
 import com.example.fastfilesearch.ai.SearchResultsTab
+import com.example.fastfilesearch.database.DatabaseInitProgress
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.model.IndexedFileRecord
 import com.example.fastfilesearch.model.SearchFilter
@@ -67,13 +68,16 @@ data class SearchUiState(
     val searchFilter: SearchFilter = SearchFilter(),
     val indexedFiles: List<IndexedFileRecord> = emptyList(),
     val selectionState: SelectionState = SelectionState(),
-    val aiReport: AiReportUiState = AiReportUiState()
+    val aiReport: AiReportUiState = AiReportUiState(),
+    val isDatabaseInitializing: Boolean = true,
+    val databaseInitProgress: DatabaseInitProgress = DatabaseInitProgress("جاري تجهيز قاعدة البيانات..."),
+    val databaseError: String? = null
 )
 
 @OptIn(FlowPreview::class)
 class SearchViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val searchEngine = SearchEngine(application)
+    private val searchEngine = SearchEngine(application, initializeDatabaseImmediately = false)
     private val aiModelManager = LocalAiModelManager(application)
     private val memoryChecker = AndroidAiMemoryChecker(application)
     private val liteRtEngine = LiteRtLmLocalAiEngine(application)
@@ -100,52 +104,20 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private var searchJob: Job? = null
 
     init {
-        // Restore preferences and workspaces
-        val workspaces = searchEngine.getAllWorkspaces()
-        val activeWs = searchEngine.getActiveWorkspace()
-        val stretchPref = searchEngine.isStretchSingleColumn()
-        val showAllRowsPref = searchEngine.isShowAllRows()
-        val verticalCopyPref = searchEngine.isVerticalCopyFormat()
-        val expandCellPref = searchEngine.isExpandFullCellText()
-        val themePref = searchEngine.getAppTheme()
-        val defaultMethodPref = searchEngine.getDefaultSearchMethod()
-        val searchHistoryEnabledPref = searchEngine.isSearchHistoryEnabled()
-        val savedHistory = if (searchHistoryEnabledPref) searchEngine.getSearchHistory() else emptyList()
-        val bgSyncPref = searchEngine.isBackgroundSyncEnabled()
-        val aiEnabledPref = searchEngine.isAiEnabled()
-
-        val licenseManager = LicenseManager.getInstance(application)
-        val canBgSync = licenseManager.canUseBackgroundSync()
-        if (bgSyncPref && canBgSync) {
-            SyncScheduler.schedulePeriodicSync(application)
-        } else if (!canBgSync) {
-            SyncScheduler.cancelPeriodicSync(application)
-        }
-
-        val displayName = activeWs?.name ?: if (workspaces.isNotEmpty()) "جميع المجلدات (${workspaces.size})" else ""
-        val activeUri = activeWs?.let { Uri.parse(it.uri) }
-
+        // Apply saved lightweight preferences immediately on frame 1 (e.g. theme) without touching DB on Main thread
         _uiState.update {
             it.copy(
-                workspaces = workspaces,
-                activeWorkspace = activeWs,
-                folderUri = activeUri,
-                folderName = displayName,
-                stretchSingleColumn = stretchPref,
-                showAllRows = showAllRowsPref,
-                verticalCopyFormat = verticalCopyPref,
-                expandFullCellText = expandCellPref,
-                appTheme = themePref,
-                defaultSearchMethod = defaultMethodPref,
-                searchFilter = it.searchFilter.copy(method = defaultMethodPref),
-                isSearchHistoryEnabled = searchHistoryEnabledPref,
-                searchHistory = savedHistory,
-                isBackgroundSyncEnabled = bgSyncPref,
-                isAiEnabled = aiEnabledPref
+                appTheme = searchEngine.getAppTheme(),
+                isDatabaseInitializing = true,
+                databaseInitProgress = searchEngine.databaseInitProgressFlow.value
             )
         }
 
-        refreshStatsAndFiles()
+        viewModelScope.launch {
+            searchEngine.databaseInitProgressFlow.collect { prog ->
+                _uiState.update { it.copy(databaseInitProgress = prog) }
+            }
+        }
 
         val instructionPresets = searchEngine.getAiInstructionPresets()
         val activePresetId = searchEngine.getActiveAiInstructionPresetId()
@@ -183,9 +155,88 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 }
         }
 
-        // Silent incremental sync on startup if workspaces exist
-        if (workspaces.isNotEmpty()) {
-            syncIncremental(isStartup = true)
+        // Initialize encrypted database and perform any silent migration off the Main UI thread
+        viewModelScope.launch {
+            val ready = withContext(Dispatchers.IO) {
+                searchEngine.ensureDatabaseInitialized()
+            }
+            loadInitialEngineState()
+            if (ready && _uiState.value.workspaces.isNotEmpty()) {
+                syncIncremental(isStartup = true)
+            }
+        }
+    }
+
+    fun retryDatabaseInitialization() {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDatabaseInitializing = true,
+                    databaseError = null,
+                    databaseInitProgress = DatabaseInitProgress("جاري إعادة المحاولة...", fraction = null)
+                )
+            }
+            val ok = withContext(Dispatchers.IO) {
+                searchEngine.retryDatabaseInitialization()
+            }
+            loadInitialEngineState()
+            if (ok && _uiState.value.workspaces.isNotEmpty()) {
+                syncIncremental(isStartup = true)
+            }
+        }
+    }
+
+    private fun loadInitialEngineState() {
+        val dbError = searchEngine.getDatabaseError()
+        val workspaces = if (dbError == null) searchEngine.getAllWorkspaces() else emptyList()
+        val activeWs = if (dbError == null) searchEngine.getActiveWorkspace() else null
+        val stretchPref = searchEngine.isStretchSingleColumn()
+        val showAllRowsPref = searchEngine.isShowAllRows()
+        val verticalCopyPref = searchEngine.isVerticalCopyFormat()
+        val expandCellPref = searchEngine.isExpandFullCellText()
+        val themePref = searchEngine.getAppTheme()
+        val defaultMethodPref = searchEngine.getDefaultSearchMethod()
+        val searchHistoryEnabledPref = searchEngine.isSearchHistoryEnabled()
+        val savedHistory = if (searchHistoryEnabledPref) searchEngine.getSearchHistory() else emptyList()
+        val bgSyncPref = searchEngine.isBackgroundSyncEnabled()
+        val aiEnabledPref = searchEngine.isAiEnabled()
+
+        val app = getApplication<Application>()
+        val licenseManager = LicenseManager.getInstance(app)
+        val canBgSync = licenseManager.canUseBackgroundSync()
+        if (dbError == null && bgSyncPref && canBgSync) {
+            SyncScheduler.schedulePeriodicSync(app)
+        } else if (!canBgSync) {
+            SyncScheduler.cancelPeriodicSync(app)
+        }
+
+        val displayName = activeWs?.name ?: if (workspaces.isNotEmpty()) "جميع المجلدات (${workspaces.size})" else ""
+        val activeUri = activeWs?.let { Uri.parse(it.uri) }
+
+        _uiState.update {
+            it.copy(
+                workspaces = workspaces,
+                activeWorkspace = activeWs,
+                folderUri = activeUri,
+                folderName = displayName,
+                stretchSingleColumn = stretchPref,
+                showAllRows = showAllRowsPref,
+                verticalCopyFormat = verticalCopyPref,
+                expandFullCellText = expandCellPref,
+                appTheme = themePref,
+                defaultSearchMethod = defaultMethodPref,
+                searchFilter = it.searchFilter.copy(method = defaultMethodPref),
+                isSearchHistoryEnabled = searchHistoryEnabledPref,
+                searchHistory = savedHistory,
+                isBackgroundSyncEnabled = bgSyncPref,
+                isAiEnabled = aiEnabledPref,
+                isDatabaseInitializing = false,
+                databaseError = dbError
+            )
+        }
+
+        if (dbError == null) {
+            refreshStatsAndFiles()
         }
     }
 
@@ -525,6 +576,18 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
         searchJob = viewModelScope.launch {
             try {
+                val dbReady = withContext(Dispatchers.IO) {
+                    searchEngine.ensureDatabaseInitialized()
+                }
+                if (!dbReady) {
+                    _uiState.update {
+                        it.copy(
+                            searchResults = emptyList(),
+                            isSearching = false
+                        )
+                    }
+                    return@launch
+                }
                 val results = searchEngine.search(query, _uiState.value.searchFilter)
                 _uiState.update {
                     it.copy(

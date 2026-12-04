@@ -10,6 +10,7 @@ import com.example.fastfilesearch.desktop.model.SearchMethod
 import com.example.fastfilesearch.desktop.model.SearchResult
 import com.example.fastfilesearch.desktop.model.Workspace
 import com.example.fastfilesearch.desktop.model.WorkspaceDeleteStats
+import com.example.fastfilesearch.desktop.storage.DesktopAppStorage
 import com.example.fastfilesearch.desktop.ui.DesktopTableCellHelper
 import com.example.fastfilesearch.desktop.util.ArabicNormalizer
 import java.io.Closeable
@@ -19,15 +20,24 @@ import java.sql.DriverManager
 import java.sql.PreparedStatement
 import java.sql.SQLException
 import java.sql.Statement
+import java.util.Arrays
+import java.util.Properties
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Local offline SQLite + FTS5 search database powered by org.xerial:sqlite-jdbc.
+ * Local offline encrypted SQLite (SQLCipher v4 AES-256) + FTS5 search database
+ * powered by io.github.willena:sqlite-jdbc with DPAPI-wrapped DEK management.
  * Optimized for large databases (2.5M+ rows) with concurrent cancellable FTS5 queries,
  * balanced per-file window retrieval (no global 250-row starvation), and relational indices.
  */
-class DesktopDatabaseHelper(private val dbFile: File) : Closeable {
+class DesktopDatabaseHelper(
+    private val dbFile: File,
+    private val keyProvider: DesktopDatabaseKeyProvider = DesktopDatabaseKeyManager.forBaseDir(
+        dbFile.parentFile ?: DesktopAppStorage.defaultAppDataDir()
+    ),
+    onProgress: ((DesktopDatabaseInitProgress) -> Unit)? = null
+) : Closeable {
 
     companion object {
         const val TABLE_WORKSPACES = "workspaces"
@@ -75,27 +85,83 @@ class DesktopDatabaseHelper(private val dbFile: File) : Closeable {
     private var readConnection: Connection? = null
     private val activeSearchStmt = AtomicReference<PreparedStatement?>(null)
     private val searchGeneration = AtomicLong(0L)
+    private val databaseDek: ByteArray
 
     init {
+        onProgress?.invoke(
+            DesktopDatabaseInitProgress(
+                message = "جاري تهيئة مفتاح التشفير (DPAPI)...",
+                fraction = 0.05f
+            )
+        )
         dbFile.parentFile?.mkdirs()
+        val hasExistingNonEmptyDb = dbFile.exists() && dbFile.isFile && dbFile.length() > 0L
+        val isPlaintext = DesktopDatabaseMigration.isPlaintextSqliteDatabase(dbFile)
+        if (hasExistingNonEmptyDb && !isPlaintext && !keyProvider.hasStoredKey()) {
+            throw DesktopDatabaseEncryptionException(
+                "تعذّر فتح قاعدة بيانات الفهرس المشفّرة لأن ملف مفتاح التشفير (index.key) مفقود."
+            )
+        }
+        databaseDek = keyProvider.getOrCreateDatabaseKey()
         synchronized(writeLock) {
+            if (dbFile.exists() && dbFile.isFile && dbFile.length() == 0L) {
+                dbFile.delete()
+            }
+            DesktopDatabaseMigration.migratePlaintextToEncryptedIfNeeded(
+                dbFile = dbFile,
+                dek = databaseDek,
+                onProgress = onProgress
+            )
+            onProgress?.invoke(
+                DesktopDatabaseInitProgress(
+                    message = "جاري فتح قاعدة البيانات المشفّرة...",
+                    fraction = 0.98f
+                )
+            )
             ensureInitialized()
+            onProgress?.invoke(
+                DesktopDatabaseInitProgress(
+                    message = "تم تجهيز قاعدة البيانات بنجاح.",
+                    fraction = 1.0f
+                )
+            )
         }
     }
 
     private fun openConfiguredConnection(readOnly: Boolean): Connection {
         Class.forName("org.sqlite.JDBC")
-        val conn = DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}")
-        conn.createStatement().use { st ->
-            st.execute("PRAGMA journal_mode=WAL;")
-            st.execute("PRAGMA synchronous=NORMAL;")
-            st.execute("PRAGMA temp_store=MEMORY;")
-            st.execute("PRAGMA cache_size=-65536;")
-            st.execute("PRAGMA mmap_size=268435456;")
-            st.execute("PRAGMA busy_timeout=5000;")
-            if (readOnly) {
-                st.execute("PRAGMA query_only=ON;")
+        val encProps: Properties = DesktopDatabaseMigration.buildEncryptedConnectionProperties(databaseDek)
+        val conn = try {
+            DriverManager.getConnection("jdbc:sqlite:${dbFile.absolutePath}", encProps)
+        } catch (t: Throwable) {
+            throw DesktopDatabaseEncryptionException(
+                "تعذّر فتح قاعدة بيانات الفهرس المشفّرة. تأكّد من سلامة مفتاح التشفير: ${t.message}",
+                t
+            )
+        }
+        try {
+            conn.createStatement().use { st ->
+                // Force cipher validation before schema work if DB already existed
+                st.executeQuery("SELECT count(*) FROM sqlite_master;").close()
+                st.execute("PRAGMA journal_mode=WAL;")
+                st.execute("PRAGMA synchronous=NORMAL;")
+                st.execute("PRAGMA temp_store=MEMORY;")
+                st.execute("PRAGMA cache_size=-65536;")
+                st.execute("PRAGMA mmap_size=0;")
+                st.execute("PRAGMA busy_timeout=5000;")
+                if (readOnly) {
+                    st.execute("PRAGMA query_only=ON;")
+                }
             }
+        } catch (t: Throwable) {
+            try {
+                conn.close()
+            } catch (_: Throwable) {
+            }
+            throw DesktopDatabaseEncryptionException(
+                "فشل التحقق من تشفير قاعدة البيانات (قد يكون المفتاح غير متطابق أو الملف تالفاً): ${t.message}",
+                t
+            )
         }
         return conn
     }
@@ -1317,6 +1383,7 @@ class DesktopDatabaseHelper(private val dbFile: File) : Closeable {
             } catch (_: Throwable) {
             }
             writeConnection = null
+            Arrays.fill(databaseDek, 0)
         }
     }
 }

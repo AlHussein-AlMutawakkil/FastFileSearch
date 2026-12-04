@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.example.fastfilesearch.ai.AiInstructionPreset
 import com.example.fastfilesearch.ai.AiInstructionPresetCodec
+import com.example.fastfilesearch.database.DatabaseInitProgress
 import com.example.fastfilesearch.database.SearchDatabaseHelper
 import com.example.fastfilesearch.model.FileSegment
 import com.example.fastfilesearch.model.IndexedFileRecord
@@ -22,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -62,7 +64,10 @@ data class DiscoveredFile(
     val mimeType: String?
 )
 
-class SearchEngine(private val context: Context) {
+class SearchEngine(
+    private val context: Context,
+    initializeDatabaseImmediately: Boolean = true
+) {
 
     companion object {
         private const val TAG = "SearchEngine"
@@ -85,20 +90,44 @@ class SearchEngine(private val context: Context) {
         private const val PARALLEL_WORKERS = 4
     }
 
-    private val dbHelper = SearchDatabaseHelper.getInstance(context)
+    private val dbHelper = SearchDatabaseHelper.getInstance(context, autoInitialize = initializeDatabaseImmediately)
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    val databaseInitProgressFlow: StateFlow<DatabaseInitProgress>
+        get() = dbHelper.initProgressFlow
 
     private val syncMutex = Mutex()
 
     init {
-        migrateLegacyFolderIfNeeded()
+        if (initializeDatabaseImmediately) {
+            migrateLegacyFolderIfNeeded()
+        }
+    }
+
+    fun ensureDatabaseInitialized(): Boolean {
+        val ok = dbHelper.ensureInitialized()
+        if (ok) {
+            migrateLegacyFolderIfNeeded()
+        }
+        return ok
+    }
+
+    fun getDatabaseError(): String? = dbHelper.getInitializationError()
+
+    fun retryDatabaseInitialization(): Boolean {
+        val ok = dbHelper.retryInitialization()
+        if (ok) {
+            migrateLegacyFolderIfNeeded()
+        }
+        return ok
     }
 
     /**
      * Requirement 1: Migration: If user previously had a saved folder, migrate it safely to the first Workspace.
      */
     private fun migrateLegacyFolderIfNeeded() {
+        if (!dbHelper.isReady()) return
         try {
             val existingWorkspaces = dbHelper.getAllWorkspaces()
             if (existingWorkspaces.isEmpty()) {
