@@ -73,7 +73,7 @@ object LicenseVerifier {
         if (rawCode.isBlank()) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "كود الترخيص فارغ"
+                errorMessage = "كود التفعيل فارغ"
             )
         }
 
@@ -81,7 +81,7 @@ object LicenseVerifier {
         if (cleaned.isBlank()) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "كود الترخيص فارغ"
+                errorMessage = "كود التفعيل فارغ"
             )
         }
 
@@ -99,14 +99,14 @@ object LicenseVerifier {
         if (parts.size != 3) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "صيغة كود الترخيص غير صحيحة"
+                errorMessage = "صيغة كود التفعيل غير صحيحة"
             )
         }
 
         if (parts[0] != PREFIX) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "إصدار كود الترخيص غير مدعوم"
+                errorMessage = "إصدار كود التفعيل غير مدعوم"
             )
         }
 
@@ -122,7 +122,7 @@ object LicenseVerifier {
         } catch (_: Exception) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "ترميز كود الترخيص تالف"
+                errorMessage = "ترميز كود التفعيل تالف"
             )
         }
 
@@ -148,7 +148,7 @@ object LicenseVerifier {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
                 payload = payload,
-                errorMessage = "كود الترخيص غير مخصص لهذا الجهاز"
+                errorMessage = "كود التفعيل غير مخصص لهذا الجهاز"
             )
         }
 
@@ -189,14 +189,14 @@ object LicenseVerifier {
         if (rawCode.isBlank()) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "كود الترخيص فارغ"
+                errorMessage = "كود التفعيل فارغ"
             )
         }
 
         if (!V2LicenseCodec.looksLikeV2LicenseCode(rawCode)) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "صيغة كود الترخيص غير صحيحة"
+                errorMessage = "صيغة كود التفعيل غير صحيحة"
             )
         }
 
@@ -214,7 +214,7 @@ object LicenseVerifier {
             expectedInstallNonce = installNonce
         ) ?: return LicenseVerificationResult(
             status = LicenseStatus.INVALID,
-            errorMessage = "كود الترخيص غير صحيح أو غير مخصص لهذا الجهاز"
+            errorMessage = "كود التفعيل غير صحيح أو غير مخصص لهذا الجهاز"
         )
 
         if (decoded.platform != V2LicenseCodec.PLATFORM_ANDROID &&
@@ -222,7 +222,7 @@ object LicenseVerifier {
         ) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "كود الترخيص غير مخصص لنظام أندرويد"
+                errorMessage = "كود التفعيل غير مخصص لنظام أندرويد"
             )
         }
 

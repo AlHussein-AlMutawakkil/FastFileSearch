@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -50,11 +52,12 @@ fun DesktopActivationScreen(
 
     var licenseInput by remember { mutableStateOf("") }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var showQrDialog by remember { mutableStateOf(false) }
 
     val subtitle = when (currentStatus) {
-        LicenseStatus.EXPIRED -> "انتهت صلاحية الترخيص الحالي"
+        LicenseStatus.EXPIRED -> "انتهت صلاحية التفعيل الحالي"
         LicenseStatus.CLOCK_TAMPERED -> "يرجى تصحيح ساعة النظام وإعادة التحقق"
-        else -> "تفعيل نسخة سطح المكتب (ويندوز)"
+        else -> null
     }
 
     Box(
@@ -64,6 +67,20 @@ fun DesktopActivationScreen(
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
+        IconButton(
+            onClick = { showQrDialog = true },
+            modifier = Modifier
+                .align(AbsoluteAlignment.TopLeft)
+                .size(38.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.QrCode2,
+                contentDescription = "QR",
+                tint = colors.textPrimary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
         Column(
             modifier = Modifier
                 .widthIn(max = 520.dp)
@@ -86,18 +103,20 @@ fun DesktopActivationScreen(
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 14.sp,
-                    color = colors.textSecondary
-                )
+                subtitle?.let { sub ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = sub,
+                        fontSize = 14.sp,
+                        color = colors.textSecondary
+                    )
+                }
             }
 
             DesktopSectionCard(modifier = Modifier.padding(2.dp)) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "كود طلب التفعيل (معرّف الجهاز)",
+                        text = "كود الترخيص",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.textSecondary
@@ -105,7 +124,7 @@ fun DesktopActivationScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     DesktopR2CodeBox(
                         r2Code = r2Code,
-                        onCopied = { feedbackMessage = "تم نسخ كود الطلب إلى الحافظة." }
+                        onCopied = { feedbackMessage = "تم نسخ كود الترخيص." }
                     )
                 }
             }
@@ -116,7 +135,7 @@ fun DesktopActivationScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "كود التفعيل (16 حرفاً)",
+                        text = "كود التفعيل",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.textSecondary
@@ -171,7 +190,7 @@ fun DesktopActivationScreen(
                     }
 
                     DesktopPrimaryButton(
-                        text = "تفعيل التطبيق",
+                        text = "تفعيل",
                         icon = Icons.Outlined.Key,
                         enabled = licenseInput.isNotBlank(),
                         onClick = {
@@ -187,5 +206,13 @@ fun DesktopActivationScreen(
                 }
             }
         }
+    }
+
+    if (showQrDialog) {
+        DesktopQrBarcodeOnlyDialog(
+            r2Code = r2Code,
+            activeLicenseCode = null,
+            onDismiss = { showQrDialog = false }
+        )
     }
 }

@@ -299,7 +299,7 @@ object AdminLicenseGenerator {
         val hash6 = parsedRequest.deviceHash6
         val nonce = parsedRequest.installNonce
         if (fpType == null || hash6 == null || hash6.size != 6 || nonce == null) {
-            return Result.failure(IllegalArgumentException("بيانات طلب R2 مطلوبة لتوليد كود التفعيل المختصر."))
+            return Result.failure(IllegalArgumentException("بيانات كود الترخيص مطلوبة لتوليد كود التفعيل."))
         }
         return generateV2License(
             fpType = fpType,

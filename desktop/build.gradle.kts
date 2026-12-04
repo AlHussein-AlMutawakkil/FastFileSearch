@@ -32,6 +32,7 @@ dependencies {
     implementation(libs.jackcess)
     implementation(libs.jna)
     implementation(libs.jna.platform)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
 }

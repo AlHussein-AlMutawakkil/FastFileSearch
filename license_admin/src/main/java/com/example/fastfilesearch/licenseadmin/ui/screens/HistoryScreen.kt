@@ -253,7 +253,7 @@ fun HistoryScreen(
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, item.licenseCode)
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "مشاركة كود الترخيص"))
+                                context.startActivity(Intent.createChooser(sendIntent, "مشاركة كود التفعيل"))
                             },
                             onDelete = {
                                 itemToDelete = item

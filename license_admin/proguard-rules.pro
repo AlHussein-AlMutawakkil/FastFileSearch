@@ -25,3 +25,10 @@
 }
 -keep class com.example.fastfilesearch.licenseadmin.BuildConfig { *; }
 -keep class com.example.fastfilesearch.licenseadmin.util.** { *; }
+
+# ZXing QR & CameraX (Release compatibility)
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**
+-keep class androidx.camera.** { *; }
+-dontwarn androidx.camera.**
+-keep class androidx.camera.camera2.Camera2Config$DefaultProvider { *; }

@@ -107,3 +107,10 @@
     public void onComplete();
     public void onError(java.lang.String);
 }
+
+# ZXing QR & CameraX (Release compatibility)
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**
+-keep class androidx.camera.** { *; }
+-dontwarn androidx.camera.**
+-keep class androidx.camera.camera2.Camera2Config$DefaultProvider { *; }

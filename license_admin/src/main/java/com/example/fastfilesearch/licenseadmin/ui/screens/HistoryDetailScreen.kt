@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.licenseadmin.history.IssuedLicenseItem
 import com.example.fastfilesearch.licenseadmin.history.LicenseHistoryManager
+import com.example.fastfilesearch.licenseadmin.ui.components.AdminQrPreviewDialog
 import com.example.fastfilesearch.licenseadmin.ui.components.AppPrimaryButton
 import com.example.fastfilesearch.licenseadmin.ui.components.AppSecondaryButton
 import com.example.fastfilesearch.licenseadmin.ui.components.AppSectionCard
@@ -74,6 +76,7 @@ fun HistoryDetailScreen(
     val context = LocalContext.current
     val colors = LocalAdminColors.current
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showQrDialog by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
 
@@ -113,7 +116,20 @@ fun HistoryDetailScreen(
         ) {
             AppTopBar(
                 title = "تفاصيل الترخيص",
-                onBack = onBack
+                onBack = onBack,
+                actions = {
+                    IconButton(
+                        onClick = { showQrDialog = true },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCode2,
+                            contentDescription = "باركود الترخيص QR",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             )
 
             Column(
@@ -245,7 +261,7 @@ fun HistoryDetailScreen(
 
                 // Card 4: Full License Code
                 Text(
-                    text = "كود الترخيص الرقمي",
+                    text = "كود التفعيل",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.textSecondary
@@ -307,11 +323,17 @@ fun HistoryDetailScreen(
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, item.licenseCode)
                                     }
-                                    context.startActivity(Intent.createChooser(sendIntent, "مشاركة كود الترخيص"))
+                                    context.startActivity(Intent.createChooser(sendIntent, "مشاركة كود التفعيل"))
                                 }
                             )
                         }
                     }
+
+                    AppSecondaryButton(
+                        text = "باركود QR",
+                        icon = Icons.Outlined.QrCode2,
+                        onClick = { showQrDialog = true }
+                    )
 
                     AppSecondaryButton(
                         text = "حذف من السجل المحلي",
@@ -363,6 +385,15 @@ fun HistoryDetailScreen(
                         Text("إلغاء")
                     }
                 }
+            )
+        }
+
+        if (showQrDialog) {
+            AdminQrPreviewDialog(
+                title = "كود التفعيل",
+                codeContent = item.licenseCode,
+                shareFilePrefix = "license_${item.installationId}",
+                onDismiss = { showQrDialog = false }
             )
         }
     }

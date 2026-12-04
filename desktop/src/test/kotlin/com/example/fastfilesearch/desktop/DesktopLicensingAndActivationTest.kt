@@ -1,7 +1,17 @@
 package com.example.fastfilesearch.desktop
 
 import com.example.fastfilesearch.desktop.licensing.DesktopLicenseManager
+import com.example.fastfilesearch.desktop.licensing.DesktopQrCodeHelper
 import com.example.fastfilesearch.desktop.licensing.LicenseStatus
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
+import com.google.zxing.common.HybridBinarizer
+import java.io.File
+import javax.imageio.ImageIO
 import com.example.fastfilesearch.desktop.licensing.ManufacturerDictionary
 import com.example.fastfilesearch.desktop.licensing.V2LicenseCodec
 import com.example.fastfilesearch.desktop.licensing.WindowsDeviceIdProvider
@@ -208,5 +218,72 @@ class DesktopLicensingAndActivationTest {
         val chars = bothPlatforms.toCharArray()
         chars[0] = if (chars[0] == '2') '3' else '2'
         assertEquals(LicenseStatus.INVALID, manager.activateLicense(String(chars)).status)
+    }
+
+    @Test
+    fun testDesktopQrGenerateSaveAndActivateRoundtrip() {
+        val baseDir = tempFolder.newFolder("license_qr_roundtrip")
+        val nowMs = 1_795_651_200_000L
+        val deviceInfo = sampleDeviceInfo()
+        val manager = DesktopLicenseManager(
+            baseDir = baseDir,
+            deviceInfoProvider = { deviceInfo },
+            nowWallMillisProvider = { nowMs }
+        )
+
+        val r2 = manager.buildR2ActivationRequest()
+        val r2Png = File(baseDir, "r2_qr.png")
+        assertTrue(DesktopQrCodeHelper.saveQrPng(r2, r2Png).isSuccess)
+        assertTrue(r2Png.exists() && r2Png.length() > 100L)
+
+        fun decodePngFile(file: File): String {
+            val img = ImageIO.read(file)
+            val pixels = IntArray(img.width * img.height)
+            img.getRGB(0, 0, img.width, img.height, pixels, 0, img.width)
+            val source = RGBLuminanceSource(img.width, img.height, pixels)
+            val hints = mapOf(
+                DecodeHintType.TRY_HARDER to true,
+                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)
+            )
+            val reader = MultiFormatReader()
+            for (bitmap in listOf(
+                BinaryBitmap(HybridBinarizer(source)),
+                BinaryBitmap(GlobalHistogramBinarizer(source))
+            )) {
+                try {
+                    return reader.decode(bitmap, hints).text
+                } catch (_: Exception) {
+                    reader.reset()
+                }
+            }
+            return reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text
+        }
+
+        val decodedR2Text = decodePngFile(r2Png)
+        assertEquals(r2, decodedR2Text)
+
+        val decodedR2 = V2LicenseCodec.decodeR2Request(decodedR2Text)!!
+        val expiryDays = V2LicenseCodec.calculateExpiryDaysSince2025(30L, nowMs / 1000L)
+        val licenseCode = V2LicenseCodec.generateShortLicenseCode(
+            platform = V2LicenseCodec.PLATFORM_WINDOWS,
+            expiryDaysSince2025 = expiryDays,
+            planTypeCode = V2LicenseCodec.PLAN_MONTHLY,
+            maxFolders = 5,
+            allowExcel = true,
+            allowAppLock = true,
+            allowAccess = true,
+            fpType = decodedR2.fpType,
+            deviceHash6 = decodedR2.deviceHash6,
+            installNonce = decodedR2.installNonce
+        )
+
+        val licensePng = File(baseDir, "license_qr.png")
+        assertTrue(DesktopQrCodeHelper.saveQrPng(licenseCode, licensePng).isSuccess)
+        val decodedCode = decodePngFile(licensePng)
+        assertEquals(licenseCode, decodedCode)
+
+        val res = manager.activateLicense(decodedCode)
+        assertEquals(LicenseStatus.ACTIVE, res.status)
+        assertEquals(5, res.payload?.maxWorkspaces)
     }
 }

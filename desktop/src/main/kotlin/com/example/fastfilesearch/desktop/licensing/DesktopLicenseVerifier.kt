@@ -19,14 +19,14 @@ object DesktopLicenseVerifier {
         if (rawCode.isBlank()) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "كود الترخيص فارغ"
+                errorMessage = "كود التفعيل فارغ"
             )
         }
 
         if (!V2LicenseCodec.looksLikeV2LicenseCode(rawCode)) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "صيغة كود الترخيص غير صحيحة (يجب أن يتكون من 16 حرفاً)"
+                errorMessage = "صيغة كود التفعيل غير صحيحة"
             )
         }
 
@@ -44,7 +44,7 @@ object DesktopLicenseVerifier {
             expectedInstallNonce = installNonce
         ) ?: return LicenseVerificationResult(
             status = LicenseStatus.INVALID,
-            errorMessage = "كود الترخيص غير صحيح أو غير مخصص لهذا الجهاز"
+            errorMessage = "كود التفعيل غير صحيح أو غير مخصص لهذا الجهاز"
         )
 
         if (decoded.platform != V2LicenseCodec.PLATFORM_WINDOWS &&
@@ -52,7 +52,7 @@ object DesktopLicenseVerifier {
         ) {
             return LicenseVerificationResult(
                 status = LicenseStatus.INVALID,
-                errorMessage = "كود الترخيص مخصّص لنظام أندرويد وليس لويندوز"
+                errorMessage = "كود التفعيل مخصّص لنظام أندرويد وليس لويندوز"
             )
         }
 

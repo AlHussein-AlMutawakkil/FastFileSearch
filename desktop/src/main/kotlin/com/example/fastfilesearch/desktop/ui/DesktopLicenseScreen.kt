@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,9 +54,11 @@ fun DesktopLicenseScreen(
     val r2Code = remember { licenseManager.buildR2ActivationRequest() }
     val status = licenseManager.getLicenseStatus()
     val payload = licenseManager.getActivePayload()
+    val savedLicenseCode = licenseManager.getSavedLicenseCode()
 
     var statusToast by remember { mutableStateOf<String?>(null) }
     var showRenewDialog by remember { mutableStateOf(false) }
+    var showQrDialog by remember { mutableStateOf(false) }
 
     val statusText = when (status) {
         LicenseStatus.ACTIVE -> "نشط"
@@ -92,12 +95,30 @@ fun DesktopLicenseScreen(
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = "الترخيص",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "الترخيص",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+
+                IconButton(
+                    onClick = { showQrDialog = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.QrCode2,
+                        contentDescription = "QR",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
 
             statusToast?.let { msg ->
                 DesktopSectionCard {
@@ -117,14 +138,14 @@ fun DesktopLicenseScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "معرّف الجهاز (R2)",
+                        text = "كود الترخيص",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textPrimary
                     )
                     DesktopR2CodeBox(
                         r2Code = r2Code,
-                        onCopied = { statusToast = "تم نسخ معرّف الجهاز R2 إلى الحافظة." }
+                        onCopied = { statusToast = "تم نسخ كود الترخيص." }
                     )
                 }
             }
@@ -165,7 +186,7 @@ fun DesktopLicenseScreen(
 
                     Spacer(modifier = Modifier.height(2.dp))
                     DesktopSecondaryButton(
-                        text = "تحديث أو تجديد كود التفعيل",
+                        text = "تحديث كود التفعيل",
                         icon = Icons.Outlined.Key,
                         onClick = { showRenewDialog = true }
                     )
@@ -185,7 +206,7 @@ fun DesktopLicenseScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "تحديث كود الترخيص",
+                        text = "تحديث كود التفعيل",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
@@ -207,24 +228,22 @@ fun DesktopLicenseScreen(
                             ),
                             modifier = Modifier.fillMaxWidth(),
                             trailingContent = {
-                                FluentTooltip("لصق الكود من الحافظة") {
-                                    IconButton(
-                                        onClick = {
-                                            val pasted = DesktopSystemActions.pasteFromClipboard().trim()
-                                            if (pasted.isNotEmpty()) {
-                                                newCode = pasted
-                                                renewErr = null
-                                            }
-                                        },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.ContentPaste,
-                                            contentDescription = "لصق الكود",
-                                            tint = colors.textSecondary,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
+                                IconButton(
+                                    onClick = {
+                                        val pasted = DesktopSystemActions.pasteFromClipboard().trim()
+                                        if (pasted.isNotEmpty()) {
+                                            newCode = pasted
+                                            renewErr = null
+                                        }
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ContentPaste,
+                                        contentDescription = "لصق الكود",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
                                 }
                             }
                         )
@@ -259,5 +278,13 @@ fun DesktopLicenseScreen(
                 }
             }
         }
+    }
+
+    if (showQrDialog) {
+        DesktopQrBarcodeOnlyDialog(
+            r2Code = r2Code,
+            activeLicenseCode = savedLicenseCode,
+            onDismiss = { showQrDialog = false }
+        )
     }
 }

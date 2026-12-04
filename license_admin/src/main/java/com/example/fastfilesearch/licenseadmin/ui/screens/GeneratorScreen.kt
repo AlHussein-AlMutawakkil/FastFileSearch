@@ -41,6 +41,8 @@ import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sync
@@ -81,6 +83,8 @@ import com.example.fastfilesearch.licenseadmin.history.LicenseHistoryManager
 import com.example.fastfilesearch.licenseadmin.history.LicenseRenewalDraft
 import com.example.fastfilesearch.licenseadmin.security.KeyStorageManager
 import com.example.fastfilesearch.licenseadmin.sync.LicenseLogSyncManager
+import com.example.fastfilesearch.licenseadmin.ui.components.AdminQrPreviewDialog
+import com.example.fastfilesearch.licenseadmin.ui.components.AdminQrScannerDialog
 import com.example.fastfilesearch.licenseadmin.ui.components.AppPrimaryButton
 import com.example.fastfilesearch.licenseadmin.ui.components.AppSecondaryButton
 import com.example.fastfilesearch.licenseadmin.ui.components.AppSectionCard
@@ -114,6 +118,8 @@ fun GeneratorScreen(
     var clientName by remember { mutableStateOf("") }
     var generatedCode by remember { mutableStateOf<String?>(null) }
     var generationError by remember { mutableStateOf<String?>(null) }
+    var showQrScannerDialog by remember { mutableStateOf(false) }
+    var showGeneratedQrDialog by remember { mutableStateOf(false) }
 
     fun handleInstallationInput(input: String) {
         val parsed = AdminLicenseGenerator.parseActivationRequest(input)
@@ -311,6 +317,17 @@ fun GeneratorScreen(
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                    IconButton(
+                        onClick = { showQrScannerDialog = true },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.QrCodeScanner,
+                            contentDescription = "مسح QR",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             )
 
@@ -358,8 +375,8 @@ fun GeneratorScreen(
                         onValueChange = {
                             handleInstallationInput(it)
                         },
-                        label = "كود طلب التفعيل / معرّف الجهاز *",
-                        placeholder = "مثال: كود R2... أو BAR1... أو BA-A2B3-C4D5-E6F7",
+                        label = "كود الترخيص *",
+                        placeholder = "مثال: R2... أو BAR1... أو BA-A2B3-C4D5-E6F7",
                         isMonospace = true,
                         trailingIcon = {
                             IconButton(
@@ -538,7 +555,7 @@ fun GeneratorScreen(
 
                     // Generate Button
                     AppPrimaryButton(
-                        text = "توليد كود الترخيص",
+                        text = "توليد كود التفعيل",
                         icon = Icons.Outlined.Key,
                         onClick = {
                             val activeR2 = parsedR2Request
@@ -640,7 +657,7 @@ fun GeneratorScreen(
                                 )
                                 LicenseLogSyncManager.enqueueLicenseUpload(context, pendingEntity)
 
-                                Toast.makeText(context, "تم توليد وتوثيق كود الترخيص بنجاح!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "تم توليد كود التفعيل بنجاح!", Toast.LENGTH_SHORT).show()
                             } else {
                                 generationError = result.exceptionOrNull()?.message ?: "فشل توليد الترخيص"
                             }
@@ -655,15 +672,16 @@ fun GeneratorScreen(
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val clip = ClipData.newPlainText("License Code", generatedCode!!)
                                 clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, "تم نسخ كود الترخيص إلى الحافظة!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "تم نسخ كود التفعيل إلى الحافظة!", Toast.LENGTH_SHORT).show()
                             },
                             onShare = {
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, generatedCode!!)
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "مشاركة كود الترخيص"))
-                            }
+                                context.startActivity(Intent.createChooser(sendIntent, "مشاركة كود التفعيل"))
+                            },
+                            onShowQr = { showGeneratedQrDialog = true }
                         )
                     }
                 }
@@ -729,6 +747,25 @@ fun GeneratorScreen(
                         Text("إلغاء")
                     }
                 }
+            )
+        }
+
+        if (showQrScannerDialog) {
+            AdminQrScannerDialog(
+                onScanned = { decoded ->
+                    showQrScannerDialog = false
+                    handleInstallationInput(decoded)
+                },
+                onDismiss = { showQrScannerDialog = false }
+            )
+        }
+
+        if (showGeneratedQrDialog && generatedCode != null) {
+            AdminQrPreviewDialog(
+                title = "كود التفعيل",
+                codeContent = generatedCode!!,
+                shareFilePrefix = "license_${clientName.ifBlank { installationId }}",
+                onDismiss = { showGeneratedQrDialog = false }
             )
         }
     }
@@ -838,6 +875,7 @@ fun LicenseOutputCard(
     licenseCode: String,
     onCopy: () -> Unit,
     onShare: () -> Unit,
+    onShowQr: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalAdminColors.current
@@ -856,29 +894,46 @@ fun LicenseOutputCard(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(colors.statusSuccess),
-                contentAlignment = Alignment.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Check,
-                    contentDescription = null,
-                    tint = colors.controlActiveContent,
-                    modifier = Modifier.size(14.dp)
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(colors.statusSuccess),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = null,
+                        tint = colors.controlActiveContent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    text = "كود التفعيل:",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
                 )
             }
-            Text(
-                text = "كود الترخيص الرقمي الموثّق:",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary
-            )
+            IconButton(
+                onClick = onShowQr,
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.QrCode2,
+                    contentDescription = "QR",
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         Box(

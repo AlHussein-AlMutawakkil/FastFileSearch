@@ -200,7 +200,7 @@ class LicenseManager(private val context: Context) {
                 return LicenseVerificationResult(
                     status = LicenseStatus.EXPIRED,
                     payload = payload,
-                    errorMessage = "انتهت صلاحية كود الترخيص. يرجى تجديد الترخيص لمواصلة الاستخدام."
+                    errorMessage = "انتهت صلاحية كود التفعيل. يرجى التجديد لمواصلة الاستخدام."
                 )
             }
         }

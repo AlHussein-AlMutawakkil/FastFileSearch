@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -597,7 +598,7 @@ fun FluentSettingRow(
 }
 
 /**
- * Displays unified R2 code on a single LTR monospace line with Copy button underneath.
+ * Displays the license identifier (R2) on a single LTR monospace line with an inline Copy button beside it.
  */
 @Composable
 fun DesktopR2CodeBox(
@@ -606,17 +607,21 @@ fun DesktopR2CodeBox(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalDesktopColors.current
-    Column(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(DesktopDesignTokens.SubCardCornerRadius))
-                .background(colors.subCardBackground)
-                .border(1.dp, colors.divider, RoundedCornerShape(DesktopDesignTokens.SubCardCornerRadius))
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        ) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                SelectionContainer {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(DesktopDesignTokens.SubCardCornerRadius))
+            .background(colors.subCardBackground)
+            .border(1.dp, colors.divider, RoundedCornerShape(DesktopDesignTokens.SubCardCornerRadius))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SelectionContainer(modifier = Modifier.weight(1f)) {
                     Text(
                         text = r2Code,
                         fontFamily = FontFamily.Monospace,
@@ -631,20 +636,25 @@ fun DesktopR2CodeBox(
                             .horizontalScroll(rememberScrollState())
                     )
                 }
+
+                FluentTooltip("نسخ كود الترخيص") {
+                    IconButton(
+                        onClick = {
+                            DesktopSystemActions.copyToClipboard(r2Code)
+                            onCopied()
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentCopy,
+                            contentDescription = "نسخ كود الترخيص",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        DesktopSecondaryButton(
-            text = "نسخ كود الطلب R2",
-            icon = Icons.Outlined.ContentCopy,
-            onClick = {
-                DesktopSystemActions.copyToClipboard(r2Code)
-                onCopied()
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
@@ -706,6 +716,30 @@ object DesktopSystemActions {
             val file = dialog.file
             if (dir != null && file != null) {
                 File(dir, file)
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun pickSavePngFile(defaultFileName: String, parentFrame: Frame? = null): File? {
+        return try {
+            val normalizedDefault = if (defaultFileName.lowercase().endsWith(".png")) {
+                defaultFileName
+            } else {
+                "$defaultFileName.png"
+            }
+            val dialog = FileDialog(parentFrame, "حفظ صورة الباركود (PNG)", FileDialog.SAVE).apply {
+                file = normalizedDefault
+            }
+            dialog.isVisible = true
+            val dir = dialog.directory
+            val fileName = dialog.file
+            if (dir != null && fileName != null) {
+                val finalName = if (fileName.lowercase().endsWith(".png")) fileName else "$fileName.png"
+                File(dir, finalName)
             } else {
                 null
             }

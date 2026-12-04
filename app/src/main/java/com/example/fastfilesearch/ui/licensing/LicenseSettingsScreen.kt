@@ -27,6 +27,8 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Upgrade
@@ -93,7 +95,10 @@ fun LicenseSettingsScreen(
             val deviceRequestCode = remember { DeviceInfoHelper.buildR2ActivationRequest(context) }
             var licenseStatus by remember { mutableStateOf(licenseManager.getLicenseStatus()) }
             var payload by remember { mutableStateOf(licenseManager.getActivePayload()) }
+            var savedLicenseCode by remember { mutableStateOf(licenseManager.getSavedLicenseCode()) }
             var showUpdateDialog by remember { mutableStateOf(false) }
+            var showQrBarcodeDialog by remember { mutableStateOf(false) }
+            var showQrScannerDialog by remember { mutableStateOf(false) }
 
             val statusLabel = when (licenseStatus) {
                 LicenseStatus.ACTIVE -> "نشط"
@@ -125,7 +130,20 @@ fun LicenseSettingsScreen(
             ) {
                 AppTopBar(
                     title = "الترخيص",
-                    onBack = onBack
+                    onBack = onBack,
+                    actions = {
+                        IconButton(
+                            onClick = { showQrBarcodeDialog = true },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.QrCode2,
+                                contentDescription = "QR",
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
                 )
 
                 Column(
@@ -154,7 +172,7 @@ fun LicenseSettingsScreen(
                                     .padding(horizontal = 16.dp, vertical = 14.dp)
                             ) {
                                 Text(
-                                    text = "معرّف الجهاز",
+                                    text = "كود الترخيص",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.textPrimary
@@ -162,8 +180,8 @@ fun LicenseSettingsScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 DeviceRequestCodeBlock(
                                     code = deviceRequestCode,
-                                    copyToastMessage = "تم نسخ معرّف الجهاز",
-                                    shareChooserTitle = "مشاركة معرّف الجهاز"
+                                    copyToastMessage = "تم نسخ كود الترخيص",
+                                    shareChooserTitle = "مشاركة كود الترخيص"
                                 )
                             }
                         }
@@ -217,11 +235,11 @@ fun LicenseSettingsScreen(
                         }
                     }
 
-                    // CARD 3: خيار تحديث / تجديد كود الترخيص
+                    // CARD 3: تحديث كود التفعيل
                     AppSectionCard {
                         item {
                             AppNavigationRow(
-                                title = "تحديث كود الترخيص",
+                                title = "تحديث كود التفعيل",
                                 icon = Icons.Outlined.Upgrade,
                                 showChevron = true,
                                 onClick = { showUpdateDialog = true }
@@ -256,7 +274,7 @@ fun LicenseSettingsScreen(
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Text(
-                                    text = "تحديث كود الترخيص",
+                                    text = "تحديث كود التفعيل",
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary
@@ -265,7 +283,7 @@ fun LicenseSettingsScreen(
                                 Spacer(modifier = Modifier.height(6.dp))
 
                                 Text(
-                                    text = "أدخل كود الترخيص الجديد لتجديد أو ترقية الصلاحيات",
+                                    text = "أدخل كود التفعيل الجديد",
                                     fontSize = 13.sp,
                                     color = colors.textSecondary
                                 )
@@ -305,7 +323,7 @@ fun LicenseSettingsScreen(
                                             decorationBox = { innerTextField ->
                                                 if (updateCodeInput.isEmpty()) {
                                                     Text(
-                                                        text = "الصق الكود الجديد هنا...",
+                                                        text = "ادخل كود التفعيل ...",
                                                         color = colors.textSecondary.copy(alpha = 0.6f),
                                                         fontSize = 13.sp
                                                     )
@@ -313,6 +331,21 @@ fun LicenseSettingsScreen(
                                                 innerTextField()
                                             }
                                         )
+
+                                        IconButton(
+                                            onClick = {
+                                                showUpdateDialog = false
+                                                showQrScannerDialog = true
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.QrCodeScanner,
+                                                contentDescription = "مسح QR",
+                                                tint = colors.textSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
 
                                         IconButton(
                                             onClick = {
@@ -356,10 +389,11 @@ fun LicenseSettingsScreen(
                                             if (res.status == LicenseStatus.ACTIVE) {
                                                 licenseStatus = res.status
                                                 payload = res.payload
+                                                savedLicenseCode = licenseManager.getSavedLicenseCode()
                                                 showUpdateDialog = false
                                                 Toast.makeText(context, "تم تحديث الترخيص بنجاح", Toast.LENGTH_SHORT).show()
                                             } else {
-                                                updateError = res.errorMessage ?: "كود الترخيص غير صالح"
+                                                updateError = res.errorMessage ?: "كود التفعيل غير صالح"
                                             }
                                         },
                                         enabled = updateCodeInput.isNotBlank(),
@@ -376,6 +410,32 @@ fun LicenseSettingsScreen(
                         }
                     }
                 }
+            }
+
+            if (showQrBarcodeDialog) {
+                AppQrBarcodeOnlyDialog(
+                    r2Code = deviceRequestCode,
+                    activeLicenseCode = savedLicenseCode,
+                    onDismiss = { showQrBarcodeDialog = false }
+                )
+            }
+
+            if (showQrScannerDialog) {
+                AppQrScannerDialog(
+                    onScanned = { decoded ->
+                        showQrScannerDialog = false
+                        val res = licenseManager.activateLicense(decoded)
+                        if (res.status == LicenseStatus.ACTIVE) {
+                            licenseStatus = res.status
+                            payload = res.payload
+                            savedLicenseCode = licenseManager.getSavedLicenseCode()
+                            Toast.makeText(context, "تم تحديث الترخيص بنجاح", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, res.errorMessage ?: "كود التفعيل غير صالح", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    onDismiss = { showQrScannerDialog = false }
+                )
             }
         }
     }

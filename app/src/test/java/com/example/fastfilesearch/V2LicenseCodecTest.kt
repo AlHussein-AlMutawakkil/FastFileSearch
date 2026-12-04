@@ -6,6 +6,12 @@ import com.example.fastfilesearch.licensing.LicenseVerifier
 import com.example.fastfilesearch.licensing.ManufacturerDictionary
 import com.example.fastfilesearch.licensing.V2LicenseCodec
 import com.example.fastfilesearch.util.DeviceInfoHelper
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeWriter
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -264,5 +270,35 @@ class V2LicenseCodecTest {
         assertEquals(code1, code2)
         val verified = LicenseVerifier.verifyV2(code1, V2LicenseCodec.FP_TYPE_WV, hash6, nonce)
         assertEquals(LicenseStatus.ACTIVE, verified.status)
+    }
+
+    @Test
+    fun testQrEncodeDecodeForClientR2AndActivationKey() {
+        val hash6 = byteArrayOf(0x10, 0x20, 0x30, 0x40, 0x50, 0x60)
+        val nonce = 0x1A2B
+        val code = V2LicenseCodec.generateShortLicenseCode(
+            platform = V2LicenseCodec.PLATFORM_ANDROID,
+            expiryDaysSince2025 = 730,
+            planTypeCode = V2LicenseCodec.PLAN_YEARLY,
+            maxFolders = 5,
+            allowExcel = true,
+            allowAppLock = true,
+            allowAccess = true,
+            fpType = V2LicenseCodec.FP_TYPE_WV,
+            deviceHash6 = hash6,
+            installNonce = nonce
+        )
+        val matrix = QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, 320, 320)
+        val pixels = IntArray(matrix.width * matrix.height)
+        for (y in 0 until matrix.height) {
+            for (x in 0 until matrix.width) {
+                pixels[y * matrix.width + x] = if (matrix.get(x, y)) 0x000000 else 0xFFFFFF
+            }
+        }
+        val decoded = MultiFormatReader()
+            .decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(matrix.width, matrix.height, pixels))))
+            .text
+        assertEquals(code, decoded)
+        assertEquals(LicenseStatus.ACTIVE, LicenseVerifier.verifyV2(decoded, V2LicenseCodec.FP_TYPE_WV, hash6, nonce).status)
     }
 }

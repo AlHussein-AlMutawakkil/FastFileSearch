@@ -5,6 +5,12 @@ import com.example.fastfilesearch.licenseadmin.engine.AdminLicenseGenerator
 import com.example.fastfilesearch.licenseadmin.engine.ManufacturerDictionary
 import com.example.fastfilesearch.licenseadmin.engine.V2LicenseCodec
 import com.example.fastfilesearch.licenseadmin.sync.SupabaseUploadWorker
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeWriter
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -296,5 +302,47 @@ class V2AdminCodecTest {
         assertTrue(json.contains("\"client_os\":\"Windows 11\""))
         assertTrue(json.contains("\"client_manufacturer\":\"Dell\""))
         assertTrue(json.contains("\"license_code\":\"$shortCode\""))
+    }
+
+    @Test
+    fun testQrEncodeDecodeRoundtripForWindowsR2AndActivationCode() {
+        val hash6 = byteArrayOf(0x21, 0x43, 0x65, 0x87.toByte(), 0xA9.toByte(), 0xCB.toByte())
+        val r2 = V2LicenseCodec.encodeR2Request(
+            platform = V2LicenseCodec.PLATFORM_WINDOWS,
+            fpType = V2LicenseCodec.FP_TYPE_WIN,
+            abiCode = V2LicenseCodec.ABI_X64,
+            deviceHash6 = hash6,
+            installNonce = 0x1122,
+            osVersionInt = 11,
+            appVersionCompact = 60,
+            manufacturer = "Dell",
+            model = "XPS 15"
+        )
+        fun roundtripQr(text: String): String {
+            val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 320, 320)
+            val pixels = IntArray(matrix.width * matrix.height)
+            for (y in 0 until matrix.height) {
+                for (x in 0 until matrix.width) {
+                    pixels[y * matrix.width + x] = if (matrix.get(x, y)) 0x000000 else 0xFFFFFF
+                }
+            }
+            val src = RGBLuminanceSource(matrix.width, matrix.height, pixels)
+            return MultiFormatReader().decode(BinaryBitmap(HybridBinarizer(src))).text
+        }
+        val decodedR2 = roundtripQr(r2)
+        assertEquals(r2, decodedR2)
+        val parsed = AdminLicenseGenerator.parseActivationRequest(decodedR2)
+        assertTrue(parsed.isR2Request)
+        val generated = AdminLicenseGenerator.generateV2License(
+            parsedRequest = parsed,
+            durationDays = 30L,
+            maxWorkspaces = 0,
+            excelExport = true,
+            appLock = true,
+            allowAccess = true,
+            planType = "monthly",
+            nowSeconds = 1795651200L
+        ).getOrThrow()
+        assertEquals(generated, roundtripQr(generated))
     }
 }
