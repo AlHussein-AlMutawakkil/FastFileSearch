@@ -136,6 +136,7 @@ internal object DesktopWorkspaceDropHelper {
 fun DesktopWorkspacesScreen(
     workspaces: List<Workspace>,
     activeWorkspaceId: String? = null,
+    maxFoldersAllowed: Int = 0,
     indexProgress: IndexProgress,
     filesCount: Int,
     segmentsCount: Int,
@@ -149,6 +150,7 @@ fun DesktopWorkspacesScreen(
     onCancelIndexing: () -> Unit
 ) {
     val colors = LocalDesktopColors.current
+    val limitText = if (maxFoldersAllowed <= 0) "غير محدود" else "${workspaces.size} / $maxFoldersAllowed مجلد"
     val latestOnDropFolders by rememberUpdatedState(onDropFolders)
 
     var workspaceToRename by remember { mutableStateOf<Workspace?>(null) }
@@ -214,7 +216,7 @@ fun DesktopWorkspacesScreen(
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "$filesCount ملف مفهرس • $segmentsCount مقطع",
+                    text = "$filesCount ملف مفهرس • $segmentsCount مقطع • الحد المسموح: $limitText",
                     fontSize = 13.sp,
                     color = colors.textSecondary
                 )

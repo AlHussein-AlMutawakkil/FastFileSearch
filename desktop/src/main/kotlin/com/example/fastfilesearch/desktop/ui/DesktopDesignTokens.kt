@@ -596,6 +596,58 @@ fun FluentSettingRow(
     }
 }
 
+/**
+ * Displays unified R2 code on a single LTR monospace line with Copy button underneath.
+ */
+@Composable
+fun DesktopR2CodeBox(
+    r2Code: String,
+    onCopied: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalDesktopColors.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(DesktopDesignTokens.SubCardCornerRadius))
+                .background(colors.subCardBackground)
+                .border(1.dp, colors.divider, RoundedCornerShape(DesktopDesignTokens.SubCardCornerRadius))
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                SelectionContainer {
+                    Text(
+                        text = r2Code,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                        color = colors.textPrimary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        DesktopSecondaryButton(
+            text = "نسخ كود الطلب R2",
+            icon = Icons.Outlined.ContentCopy,
+            onClick = {
+                DesktopSystemActions.copyToClipboard(r2Code)
+                onCopied()
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
 object DesktopSystemActions {
 
     fun copyToClipboard(text: String) {

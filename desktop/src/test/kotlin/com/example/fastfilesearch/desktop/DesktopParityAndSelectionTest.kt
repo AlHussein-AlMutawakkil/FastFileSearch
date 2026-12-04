@@ -35,6 +35,7 @@ import com.example.fastfilesearch.desktop.export.DesktopExcelExporter
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockManager
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockMode
 import com.example.fastfilesearch.desktop.licensing.DesktopAutoLockTimeout
+import com.example.fastfilesearch.desktop.licensing.DesktopLicenseManager
 import com.example.fastfilesearch.desktop.model.FileResultGroup
 import com.example.fastfilesearch.desktop.model.IndexProgress
 import com.example.fastfilesearch.desktop.model.SearchFilter
@@ -44,9 +45,11 @@ import com.example.fastfilesearch.desktop.model.SupportedFileTypeGroups
 import com.example.fastfilesearch.desktop.model.Workspace
 import com.example.fastfilesearch.desktop.ui.ColumnSortOrder
 import com.example.fastfilesearch.desktop.ui.ColumnTextFilter
+import com.example.fastfilesearch.desktop.ui.DesktopActivationScreen
 import com.example.fastfilesearch.desktop.ui.DesktopColors
 import com.example.fastfilesearch.desktop.ui.DesktopExcelTableSection
 import com.example.fastfilesearch.desktop.ui.DesktopFormatFilterHelper
+import com.example.fastfilesearch.desktop.ui.DesktopLicenseScreen
 import com.example.fastfilesearch.desktop.ui.DesktopLockScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSearchScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSettingsScreen
@@ -610,6 +613,7 @@ class DesktopParityAndSelectionTest {
                         indexProgress = IndexProgress(),
                         filesCount = 1,
                         segmentsCount = 2,
+                        canExportExcel = true,
                         showAllRows = false,
                         stretchSingleColumn = true,
                         verticalCopyFormat = true,
@@ -1413,9 +1417,10 @@ class DesktopParityAndSelectionTest {
     }
 
     @Test
-    fun testDesktopSettingsAndWorkspacesRenderWithoutLicensing() {
+    fun testDesktopSettingsAndWorkspacesRenderWithLicensing() {
         val lockDir = tempFolder.newFolder("lock_ui_dir")
         val lockManager = DesktopAppLockManager(baseDir = lockDir)
+        val licenseManager = DesktopLicenseManager(baseDir = tempFolder.newFolder("license_ui_dir"))
 
         ImageComposeScene(
             width = 960,
@@ -1425,6 +1430,7 @@ class DesktopParityAndSelectionTest {
         ) {
             ProvideDesktopTheme(isDark = false) {
                 DesktopSettingsScreen(
+                    licenseManager = licenseManager,
                     appLockManager = lockManager,
                     themeMode = "light",
                     defaultSearchMethod = SearchMethod.CONTAINS,
@@ -1453,6 +1459,22 @@ class DesktopParityAndSelectionTest {
 
         ImageComposeScene(
             width = 960,
+            height = 700,
+            density = Density(1f),
+            layoutDirection = LayoutDirection.Rtl
+        ) {
+            ProvideDesktopTheme(isDark = false) {
+                DesktopLicenseScreen(
+                    licenseManager = licenseManager,
+                    onLicenseUpdated = {}
+                )
+            }
+        }.use { scene ->
+            scene.render(10_000_000L)
+        }
+
+        ImageComposeScene(
+            width = 960,
             height = 600,
             density = Density(1f),
             layoutDirection = LayoutDirection.Rtl
@@ -1461,6 +1483,7 @@ class DesktopParityAndSelectionTest {
                 DesktopWorkspacesScreen(
                     workspaces = listOf(Workspace(id = "ws1", name = "مجلد تجريبي", path = "C:/docs", addedAt = 1L)),
                     activeWorkspaceId = null,
+                    maxFoldersAllowed = 0,
                     indexProgress = IndexProgress(),
                     filesCount = 12,
                     segmentsCount = 340,
@@ -1507,6 +1530,23 @@ class DesktopParityAndSelectionTest {
                 DesktopLockScreen(
                     lockManager = lockManager,
                     onUnlocked = {}
+                )
+            }
+        }.use { scene ->
+            scene.render(10_000_000L)
+        }
+
+        val actLicenseManager = DesktopLicenseManager(baseDir = tempFolder.newFolder("activation_ui_dir"))
+        ImageComposeScene(
+            width = 960,
+            height = 700,
+            density = Density(1f),
+            layoutDirection = LayoutDirection.Rtl
+        ) {
+            ProvideDesktopTheme(isDark = false) {
+                DesktopActivationScreen(
+                    licenseManager = actLicenseManager,
+                    onActivated = {}
                 )
             }
         }.use { scene ->
@@ -1572,6 +1612,7 @@ class DesktopParityAndSelectionTest {
                 DesktopWorkspacesScreen(
                     workspaces = emptyList(),
                     activeWorkspaceId = null,
+                    maxFoldersAllowed = 0,
                     indexProgress = IndexProgress(),
                     filesCount = 0,
                     segmentsCount = 0,

@@ -52,11 +52,13 @@ import androidx.compose.ui.window.Dialog
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockManager
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockMode
 import com.example.fastfilesearch.desktop.licensing.DesktopAutoLockTimeout
+import com.example.fastfilesearch.desktop.licensing.DesktopLicenseManager
 import com.example.fastfilesearch.desktop.model.SearchMethod
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DesktopSettingsScreen(
+    licenseManager: DesktopLicenseManager,
     appLockManager: DesktopAppLockManager,
     themeMode: String,
     defaultSearchMethod: SearchMethod,
@@ -136,7 +138,13 @@ fun DesktopSettingsScreen(
                     title = "المزامنة التلقائية ومراقبة المجلدات",
                     subtitle = "فهرسة التغييرات تلقائياً أثناء تشغيل التطبيق",
                     checked = backgroundSyncEnabled,
-                    onToggle = onToggleBackgroundSync
+                    onToggle = { enabled ->
+                        if (enabled && !licenseManager.canUseBackgroundSync()) {
+                            statusToast = "ميزة المزامنة التلقائية غير مفعّلة في الترخيص الحالي."
+                        } else {
+                            onToggleBackgroundSync(enabled)
+                        }
+                    }
                 )
 
                 HorizontalDivider(color = colors.divider, thickness = 1.dp)
@@ -186,7 +194,9 @@ fun DesktopSettingsScreen(
                                         appLockManager.setLockMode(DesktopAppLockMode.DISABLED)
                                     }
                                 } else {
-                                    if (!appLockManager.hasPasscode()) {
+                                    if (!licenseManager.canUseAppLock()) {
+                                        statusToast = "ميزة قفل التطبيق غير مفعّلة في الترخيص الحالي."
+                                    } else if (!appLockManager.hasPasscode()) {
                                         targetLockModeAfterSet = mode
                                         showSetPasscodeDialog = true
                                     } else {
@@ -520,7 +530,7 @@ private fun ToggleSettingRow(
 }
 
 @Composable
-private fun InfoRow(title: String, value: String) {
+internal fun InfoRow(title: String, value: String) {
     val colors = LocalDesktopColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),

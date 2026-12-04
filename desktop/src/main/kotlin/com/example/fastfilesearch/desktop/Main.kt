@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +46,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +85,8 @@ import com.example.fastfilesearch.desktop.engine.DesktopFolderWatcher
 import com.example.fastfilesearch.desktop.engine.DesktopSearchEngine
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockManager
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockMode
+import com.example.fastfilesearch.desktop.licensing.DesktopLicenseManager
+import com.example.fastfilesearch.desktop.licensing.LicenseStatus
 import com.example.fastfilesearch.desktop.model.DesktopSearchResponse
 import com.example.fastfilesearch.desktop.model.IndexProgress
 import com.example.fastfilesearch.desktop.model.SearchFilter
@@ -90,10 +94,12 @@ import com.example.fastfilesearch.desktop.model.SearchMethod
 import com.example.fastfilesearch.desktop.model.SearchResult
 import com.example.fastfilesearch.desktop.model.Workspace
 import com.example.fastfilesearch.desktop.ui.DesktopAboutScreen
+import com.example.fastfilesearch.desktop.ui.DesktopActivationScreen
 import com.example.fastfilesearch.desktop.ui.DesktopAiFileDialogs
 import com.example.fastfilesearch.desktop.ui.DesktopAiSettingsScreen
 import com.example.fastfilesearch.desktop.ui.DesktopDesignTokens
 import com.example.fastfilesearch.desktop.ui.DesktopHelpScreen
+import com.example.fastfilesearch.desktop.ui.DesktopLicenseScreen
 import com.example.fastfilesearch.desktop.ui.DesktopLockScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSearchScreen
 import com.example.fastfilesearch.desktop.ui.DesktopSettingsScreen
@@ -122,6 +128,7 @@ private enum class DesktopTab(val title: String, val icon: ImageVector) {
     AI("الذكاء الاصطناعي", Icons.Default.AutoAwesome),
     SETTINGS("الإعدادات", Icons.Outlined.Settings),
     HELP("المساعدة", Icons.AutoMirrored.Outlined.HelpOutline),
+    LICENSING("الترخيص", Icons.Outlined.VerifiedUser),
     ABOUT("حول التطبيق", Icons.Outlined.Info)
 }
 
@@ -155,6 +162,7 @@ fun main() {
 
 @Composable
 private fun SafeSearchDesktopApp(ownerWindow: Window? = null) {
+    val licenseManager = remember { DesktopLicenseManager() }
     val appLockManager = remember { DesktopAppLockManager() }
     val searchEngine = remember { DesktopSearchEngine() }
 
@@ -162,6 +170,8 @@ private fun SafeSearchDesktopApp(ownerWindow: Window? = null) {
         onDispose { searchEngine.close() }
     }
 
+    var licenseVersion by remember { mutableIntStateOf(0) }
+    val licenseStatus = remember(licenseVersion) { licenseManager.getLicenseStatus() }
     val isLocked by appLockManager.isLocked.collectAsState()
     val lockMode by appLockManager.lockModeFlow.collectAsState()
     val autoLockTimeout by appLockManager.autoLockTimeoutFlow.collectAsState()
@@ -179,8 +189,8 @@ private fun SafeSearchDesktopApp(ownerWindow: Window? = null) {
     }
 
     // Idle auto-lock check
-    LaunchedEffect(lockMode, autoLockTimeout, isLocked) {
-        if (lockMode != DesktopAppLockMode.DISABLED && !isLocked) {
+    LaunchedEffect(licenseStatus, lockMode, autoLockTimeout, isLocked) {
+        if (licenseStatus == LicenseStatus.ACTIVE && lockMode != DesktopAppLockMode.DISABLED && !isLocked) {
             while (isActive) {
                 delay(5000L)
                 appLockManager.checkIdleTimeout()
@@ -197,15 +207,24 @@ private fun SafeSearchDesktopApp(ownerWindow: Window? = null) {
     }
 
     ProvideDesktopTheme(isDark = isDark) {
-        if (isLocked) {
-            DesktopLockScreen(
-                lockManager = appLockManager,
-                onUnlocked = { appLockManager.recordUserActivity() }
-            )
-        } else {
-            DesktopMainShell(
-                ownerWindow = ownerWindow,
-                appLockManager = appLockManager,
+        when {
+            licenseStatus != LicenseStatus.ACTIVE -> {
+                DesktopActivationScreen(
+                    licenseManager = licenseManager,
+                    onActivated = { licenseVersion++ }
+                )
+            }
+            isLocked -> {
+                DesktopLockScreen(
+                    lockManager = appLockManager,
+                    onUnlocked = { appLockManager.recordUserActivity() }
+                )
+            }
+            else -> {
+                DesktopMainShell(
+                    ownerWindow = ownerWindow,
+                    licenseManager = licenseManager,
+                    appLockManager = appLockManager,
                 searchEngine = searchEngine,
                 themeMode = themeMode,
                 defaultSearchMethod = defaultSearchMethod,
@@ -260,8 +279,10 @@ private fun SafeSearchDesktopApp(ownerWindow: Window? = null) {
                 onClearSearchHistory = {
                     searchEngine.clearSearchHistory()
                     searchHistory = emptyList()
-                }
+                },
+                onLicenseUpdated = { licenseVersion++ }
             )
+            }
         }
     }
 }
@@ -269,6 +290,7 @@ private fun SafeSearchDesktopApp(ownerWindow: Window? = null) {
 @Composable
 private fun DesktopMainShell(
     ownerWindow: Window?,
+    licenseManager: DesktopLicenseManager,
     appLockManager: DesktopAppLockManager,
     searchEngine: DesktopSearchEngine,
     themeMode: String,
@@ -290,7 +312,8 @@ private fun DesktopMainShell(
     onSearchHistoryEnabledChanged: (Boolean) -> Unit,
     onRecordHistory: (String, Int) -> Unit,
     onRemoveHistoryItem: (String) -> Unit,
-    onClearSearchHistory: () -> Unit
+    onClearSearchHistory: () -> Unit,
+    onLicenseUpdated: () -> Unit
 ) {
     val colors = LocalDesktopColors.current
     val scope = rememberCoroutineScope()
@@ -406,8 +429,10 @@ private fun DesktopMainShell(
     DisposableEffect(Unit) {
         onDispose { folderWatcher.close() }
     }
-    LaunchedEffect(workspaces, backgroundSyncEnabled) {
-        folderWatcher.updateWatchedWorkspaces(workspaces, backgroundSyncEnabled)
+    val canUseBackgroundSync = licenseManager.canUseBackgroundSync()
+    LaunchedEffect(workspaces, backgroundSyncEnabled, canUseBackgroundSync) {
+        val activeSync = backgroundSyncEnabled && canUseBackgroundSync
+        folderWatcher.updateWatchedWorkspaces(workspaces, activeSync)
     }
 
     // Startup differential sync if workspaces exist
@@ -509,7 +534,7 @@ private fun DesktopMainShell(
     }
     var selectionSummary by remember { mutableStateOf<String?>(null) }
     var resultsSummary by remember { mutableStateOf(0 to 0) }
-    val watcherActive = backgroundSyncEnabled && workspaces.isNotEmpty()
+    val watcherActive = backgroundSyncEnabled && canUseBackgroundSync && workspaces.isNotEmpty()
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompactWidth = maxWidth < 1100.dp
@@ -678,6 +703,7 @@ private fun DesktopMainShell(
                             indexProgress = indexProgress,
                             filesCount = stats.first,
                             segmentsCount = stats.second,
+                            canExportExcel = licenseManager.canExportExcel(),
                             showAllRows = showAllRows,
                             stretchSingleColumn = stretchSingleColumn,
                             verticalCopyFormat = verticalCopyFormat,
@@ -794,9 +820,11 @@ private fun DesktopMainShell(
                     }
 
                     DesktopTab.WORKSPACES -> {
+                        val activePayload = licenseManager.getActivePayload()
                         DesktopWorkspacesScreen(
                             workspaces = workspaces,
                             activeWorkspaceId = activeWorkspaceId,
+                            maxFoldersAllowed = activePayload?.maxWorkspaces ?: 0,
                             indexProgress = indexProgress,
                             filesCount = stats.first,
                             segmentsCount = stats.second,
@@ -807,6 +835,10 @@ private fun DesktopMainShell(
                                 refreshMetadata()
                             },
                             onAddFolderClick = {
+                                if (!licenseManager.canAddWorkspace(workspaces.size)) {
+                                    workspaceBanner = "تم بلوغ الحد الأقصى للمجلدات المسموح بها في الترخيص الحالي."
+                                    return@DesktopWorkspacesScreen
+                                }
                                 if (!isPickingFolder && !indexProgress.isIndexing) {
                                     isPickingFolder = true
                                     scope.launch {
@@ -819,6 +851,12 @@ private fun DesktopMainShell(
                                                     listOf(picked),
                                                     workspaces
                                                 )
+                                                if (classification.alreadyAddedFolders.isEmpty() &&
+                                                    !licenseManager.canAddWorkspace(workspaces.size)
+                                                ) {
+                                                    workspaceBanner = "تم بلوغ الحد الأقصى للمجلدات المسموح بها في الترخيص الحالي."
+                                                    return@launch
+                                                }
                                                 val added = searchEngine.addWorkspace(picked)
                                                 refreshMetadata()
                                                 if (classification.alreadyAddedFolders.isNotEmpty()) {
@@ -844,16 +882,30 @@ private fun DesktopMainShell(
                                     )
                                     when {
                                         classification.validNewFolders.isNotEmpty() -> {
-                                            val addedList = classification.validNewFolders.map { dir ->
-                                                searchEngine.addWorkspace(dir)
-                                            }
-                                            refreshMetadata()
-                                            workspaceBanner = if (addedList.size == 1) {
-                                                "تمت إضافة المجلد «${addedList.first().name}» وبدأت الفهرسة..."
+                                            if (!licenseManager.canAddWorkspace(workspaces.size)) {
+                                                workspaceBanner = "تم بلوغ الحد الأقصى للمجلدات المسموح بها في الترخيص الحالي."
                                             } else {
-                                                "تمت إضافة ${addedList.size} مجلدات وبدأت الفهرسة..."
+                                                val maxWs = activePayload?.maxWorkspaces ?: 0
+                                                val remainingSlots = if (maxWs <= 0) {
+                                                    classification.validNewFolders.size
+                                                } else {
+                                                    (maxWs - workspaces.size).coerceAtLeast(0)
+                                                }
+                                                val foldersToAdd = classification.validNewFolders.take(remainingSlots)
+                                                val addedList = foldersToAdd.map { dir ->
+                                                    searchEngine.addWorkspace(dir)
+                                                }
+                                                refreshMetadata()
+                                                workspaceBanner = when {
+                                                    addedList.size < classification.validNewFolders.size ->
+                                                        "تمت إضافة ${addedList.size} من أصل ${classification.validNewFolders.size} مجلدات حتى بلوغ الحد الأقصى المسموح في الترخيص الحالي."
+                                                    addedList.size == 1 ->
+                                                        "تمت إضافة المجلد «${addedList.first().name}» وبدأت الفهرسة..."
+                                                    else ->
+                                                        "تمت إضافة ${addedList.size} مجلدات وبدأت الفهرسة..."
+                                                }
+                                                startIndexing(addedList, silentIfUnchanged = false)
                                             }
-                                            startIndexing(addedList, silentIfUnchanged = false)
                                         }
                                         classification.alreadyAddedFolders.isNotEmpty() -> {
                                             val first = classification.alreadyAddedFolders.first()
@@ -937,6 +989,7 @@ private fun DesktopMainShell(
 
                     DesktopTab.SETTINGS -> {
                         DesktopSettingsScreen(
+                            licenseManager = licenseManager,
                             appLockManager = appLockManager,
                             themeMode = themeMode,
                             defaultSearchMethod = defaultSearchMethod,
@@ -965,6 +1018,13 @@ private fun DesktopMainShell(
 
                     DesktopTab.HELP -> {
                         DesktopHelpScreen()
+                    }
+
+                    DesktopTab.LICENSING -> {
+                        DesktopLicenseScreen(
+                            licenseManager = licenseManager,
+                            onLicenseUpdated = onLicenseUpdated
+                        )
                     }
 
                     DesktopTab.ABOUT -> {
