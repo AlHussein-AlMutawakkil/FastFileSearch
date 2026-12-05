@@ -91,7 +91,12 @@ class DesktopFolderWatcher(
                 }
 
                 if (!key.reset()) {
+                    try {
+                        key.cancel()
+                    } catch (_: Throwable) {
+                    }
                     keyToPath.remove(key)
+                    shouldScheduleSync = true
                 }
 
                 if (shouldScheduleSync) {

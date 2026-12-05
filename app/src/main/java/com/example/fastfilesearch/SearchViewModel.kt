@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 
 data class SearchUiState(
     val workspaces: List<Workspace> = emptyList(),
+    val deletedWorkspaceIds: Set<String> = emptySet(),
     val activeWorkspace: Workspace? = null,
     val folderUri: Uri? = null,
     val folderName: String = "",
@@ -160,8 +161,11 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
             val ready = withContext(Dispatchers.IO) {
                 searchEngine.ensureDatabaseInitialized()
             }
+            if (ready) {
+                withContext(Dispatchers.IO) { searchEngine.checkAndMarkDeletedWorkspaces(includeRestored = true) }
+            }
             loadInitialEngineState()
-            if (ready && _uiState.value.workspaces.isNotEmpty()) {
+            if (ready && _uiState.value.workspaces.any { it.id !in _uiState.value.deletedWorkspaceIds }) {
                 syncIncremental(isStartup = true)
             }
         }
@@ -179,8 +183,11 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
             val ok = withContext(Dispatchers.IO) {
                 searchEngine.retryDatabaseInitialization()
             }
+            if (ok) {
+                withContext(Dispatchers.IO) { searchEngine.checkAndMarkDeletedWorkspaces(includeRestored = true) }
+            }
             loadInitialEngineState()
-            if (ok && _uiState.value.workspaces.isNotEmpty()) {
+            if (ok && _uiState.value.workspaces.any { it.id !in _uiState.value.deletedWorkspaceIds }) {
                 syncIncremental(isStartup = true)
             }
         }
@@ -190,6 +197,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         val dbError = searchEngine.getDatabaseError()
         val workspaces = if (dbError == null) searchEngine.getAllWorkspaces() else emptyList()
         val activeWs = if (dbError == null) searchEngine.getActiveWorkspace() else null
+        val deletedIds = if (dbError == null) searchEngine.getDeletedWorkspaceIds() else emptySet()
         val stretchPref = searchEngine.isStretchSingleColumn()
         val showAllRowsPref = searchEngine.isShowAllRows()
         val verticalCopyPref = searchEngine.isVerticalCopyFormat()
@@ -216,6 +224,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update {
             it.copy(
                 workspaces = workspaces,
+                deletedWorkspaceIds = deletedIds,
                 activeWorkspace = activeWs,
                 folderUri = activeUri,
                 folderName = displayName,
@@ -240,17 +249,45 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun checkDeletedWorkspaces() {
+        viewModelScope.launch {
+            val previousDeleted = _uiState.value.deletedWorkspaceIds
+            val updatedDeleted = withContext(Dispatchers.IO) {
+                searchEngine.checkAndMarkDeletedWorkspaces(includeRestored = true)
+            }
+            _uiState.update { it.copy(deletedWorkspaceIds = updatedDeleted) }
+            val restoredIds = previousDeleted - updatedDeleted
+            if (restoredIds.isNotEmpty() && !_uiState.value.indexProgress.isIndexing) {
+                val restoredWorkspaces = withContext(Dispatchers.IO) {
+                    searchEngine.getAllWorkspaces().filter { it.id in restoredIds }
+                }
+                for (ws in restoredWorkspaces) {
+                    try {
+                        searchEngine.syncWorkspaceIncremental(ws, checkRestoredSources = true) { progress ->
+                            _uiState.update { it.copy(indexProgress = progress) }
+                        }
+                    } catch (t: Throwable) {
+                        android.util.Log.e("SearchViewModel", "Failed syncing restored workspace ${ws.name}", t)
+                    }
+                }
+                refreshStatsAndFiles()
+            }
+        }
+    }
+
     private fun refreshStatsAndFiles() {
         viewModelScope.launch(Dispatchers.IO) {
             val stats = searchEngine.getIndexStats()
             val allFiles = searchEngine.getAllIndexedFiles()
             val currentWorkspaces = searchEngine.getAllWorkspaces()
             val activeWs = searchEngine.getActiveWorkspace()
+            val deletedIds = searchEngine.getDeletedWorkspaceIds()
             val displayName = activeWs?.name ?: if (currentWorkspaces.isNotEmpty()) "جميع المجلدات (${currentWorkspaces.size})" else ""
 
             _uiState.update {
                 it.copy(
                     workspaces = currentWorkspaces,
+                    deletedWorkspaceIds = deletedIds,
                     activeWorkspace = activeWs,
                     folderUri = activeWs?.let { ws -> Uri.parse(ws.uri) },
                     folderName = displayName,
@@ -290,7 +327,8 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onAddWorkspace(uri: Uri, displayName: String = "") {
         val licenseManager = LicenseManager.getInstance(getApplication())
-        if (!licenseManager.canAddWorkspace(_uiState.value.workspaces.size)) {
+        val isExistingOrRestored = searchEngine.findMatchingWorkspace(uri) != null
+        if (!isExistingOrRestored && !licenseManager.canAddWorkspace(_uiState.value.workspaces.size)) {
             val max = licenseManager.getActivePayload()?.maxWorkspaces ?: 1
             _uiState.update {
                 it.copy(userMessage = "تم بلوغ الحد الأقصى للمجلدات ($max) المسموح به في الترخيص الحالي")
@@ -303,13 +341,17 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch {
             try {
-                val summary = searchEngine.syncWorkspaceIncremental(newWs) { progress ->
+                val summary = searchEngine.syncWorkspaceIncremental(newWs, checkRestoredSources = true) { progress ->
                     _uiState.update { it.copy(indexProgress = progress) }
                 }
                 refreshStatsAndFiles()
                 _uiState.update {
                     it.copy(
-                        userMessage = "تمت إضافة المجلد وفهرسة ${summary.indexedCount} ملف بنجاح."
+                        userMessage = if (isExistingOrRestored) {
+                            "تمت استعادة المجلد ومزامنة الفروقات (${summary.indexedCount} محدث)."
+                        } else {
+                            "تمت إضافة المجلد وفهرسة ${summary.indexedCount} ملف بنجاح."
+                        }
                     )
                 }
                 val currentQuery = _uiState.value.searchQuery
@@ -350,6 +392,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 val allFiles = withContext(Dispatchers.IO) { searchEngine.getAllIndexedFiles() }
                 val currentWorkspaces = withContext(Dispatchers.IO) { searchEngine.getAllWorkspaces() }
                 val activeWs = withContext(Dispatchers.IO) { searchEngine.getActiveWorkspace() }
+                val deletedIds = withContext(Dispatchers.IO) { searchEngine.getDeletedWorkspaceIds() }
                 val displayName = activeWs?.name ?: if (currentWorkspaces.isNotEmpty()) "جميع المجلدات (${currentWorkspaces.size})" else ""
 
                 val resultMsg = if (stats.deleted) {
@@ -361,6 +404,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         workspaces = currentWorkspaces,
+                        deletedWorkspaceIds = deletedIds,
                         activeWorkspace = activeWs,
                         folderUri = activeWs?.let { ws -> Uri.parse(ws.uri) },
                         folderName = displayName,
@@ -427,13 +471,23 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch {
             try {
-                val activeWs = searchEngine.getActiveWorkspace()
+                val updatedDeleted = withContext(Dispatchers.IO) {
+                    searchEngine.checkAndMarkDeletedWorkspaces(includeRestored = true)
+                }
+                _uiState.update { it.copy(deletedWorkspaceIds = updatedDeleted) }
+                val activeWs = withContext(Dispatchers.IO) { searchEngine.getActiveWorkspace() }
+                if (activeWs != null && activeWs.id in updatedDeleted) {
+                    return@launch
+                }
+                if (activeWs == null && searchEngine.getAllWorkspaces().all { it.id in updatedDeleted }) {
+                    return@launch
+                }
                 val summary = if (activeWs != null) {
-                    searchEngine.syncWorkspaceIncremental(activeWs) { progress ->
+                    searchEngine.syncWorkspaceIncremental(activeWs, checkRestoredSources = true) { progress ->
                         _uiState.update { it.copy(indexProgress = progress) }
                     }
                 } else {
-                    searchEngine.syncAllWorkspacesIncremental { progress ->
+                    searchEngine.syncAllWorkspacesIncremental(checkRestoredSources = true) { progress ->
                         _uiState.update { it.copy(indexProgress = progress) }
                     }
                 }
@@ -612,8 +666,13 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     fun onOpenFile(fileUri: String) {
         val result = searchEngine.openFile(fileUri)
         if (result.isFailure) {
+            val errorMsg = if (result.exceptionOrNull()?.message == SearchEngine.ORIGINAL_FILE_MISSING_MESSAGE) {
+                SearchEngine.ORIGINAL_FILE_MISSING_MESSAGE
+            } else {
+                "تعذر فتح الملف، تأكد من توفر تطبيق مناسب على الهاتف"
+            }
             _uiState.update {
-                it.copy(userMessage = "تعذر فتح الملف، تأكد من توفر تطبيق مناسب على الهاتف")
+                it.copy(userMessage = errorMsg)
             }
         }
     }

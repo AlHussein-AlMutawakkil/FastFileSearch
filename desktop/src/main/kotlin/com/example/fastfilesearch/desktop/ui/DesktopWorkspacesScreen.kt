@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FolderDelete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.HorizontalDivider
@@ -147,7 +148,8 @@ fun DesktopWorkspacesScreen(
     onRenameWorkspace: (Workspace, String) -> Unit = { _, _ -> },
     onDeleteWorkspace: (Workspace) -> Unit,
     onRefreshIndex: () -> Unit,
-    onCancelIndexing: () -> Unit
+    onCancelIndexing: () -> Unit,
+    deletedWorkspaceIds: Set<String> = emptySet()
 ) {
     val colors = LocalDesktopColors.current
     val limitText = if (maxFoldersAllowed <= 0) "غير محدود" else "${workspaces.size} / $maxFoldersAllowed مجلد"
@@ -367,6 +369,7 @@ fun DesktopWorkspacesScreen(
 
                     items(workspaces, key = { it.id }) { ws ->
                         val isSelected = activeWorkspaceId == ws.id
+                        val isSourceDeleted = ws.id in deletedWorkspaceIds
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -376,9 +379,9 @@ fun DesktopWorkspacesScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.FolderOpen,
-                                contentDescription = null,
-                                tint = colors.textPrimary,
+                                imageVector = if (isSourceDeleted) Icons.Outlined.FolderDelete else Icons.Outlined.FolderOpen,
+                                contentDescription = if (isSourceDeleted) "مجلد محذوف" else null,
+                                tint = if (isSourceDeleted) colors.dangerText else colors.textPrimary,
                                 modifier = Modifier.size(22.dp)
                             )
 
@@ -420,12 +423,13 @@ fun DesktopWorkspacesScreen(
 
                             FluentTooltip("فتح المجلد في مستكشف Windows") {
                                 IconButton(
-                                    onClick = { DesktopSystemActions.openFile(ws.path) }
+                                    onClick = { DesktopSystemActions.openFile(ws.path) },
+                                    enabled = !isSourceDeleted
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                                         contentDescription = "فتح المجلد في Explorer",
-                                        tint = colors.textSecondary
+                                        tint = if (isSourceDeleted) colors.textSecondary.copy(alpha = 0.35f) else colors.textSecondary
                                     )
                                 }
                             }

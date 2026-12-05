@@ -243,6 +243,7 @@ fun SearchScreen(
     onSelectAiInstructionPreset: (AiInstructionPreset, List<SearchResult>, String) -> Unit = { _, _, _ -> },
     onSaveAiInstructionPreset: (AiInstructionPreset, List<SearchResult>, String) -> Unit = { _, _, _ -> },
     onDeleteAiInstructionPreset: (String, List<SearchResult>, String) -> Unit = { _, _, _ -> },
+    onCheckDeletedWorkspaces: () -> Unit = {},
     lockManager: AppLockManager = AppLockManager.getInstance(LocalContext.current),
     licenseManager: LicenseManager = LicenseManager.getInstance(LocalContext.current),
     modifier: Modifier = Modifier
@@ -667,6 +668,7 @@ fun SearchScreen(
                         onAddWorkspace = onAddWorkspace,
                         onRenameWorkspace = onRenameWorkspace,
                         onDeleteWorkspace = onDeleteWorkspace,
+                        onCheckDeletedWorkspaces = onCheckDeletedWorkspaces,
                         onDismissStatusMessage = onDismissWorkspaceStatusMessage,
                         onBack = { currentDestination = AppDestination.SETTINGS }
                     )

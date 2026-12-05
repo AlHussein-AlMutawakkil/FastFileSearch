@@ -504,6 +504,7 @@ private fun DesktopMainShell(
 
     var currentTab by remember { mutableStateOf(DesktopTab.SEARCH) }
     var workspaces by remember { mutableStateOf(searchEngine.getAllWorkspaces()) }
+    var deletedWorkspaceIds by remember { mutableStateOf(searchEngine.getDeletedWorkspaceIds()) }
     var activeWorkspaceId by remember { mutableStateOf(searchEngine.getActiveWorkspaceId()) }
     var stats by remember { mutableStateOf(searchEngine.getIndexStats()) }
     var indexedFiles by remember { mutableStateOf(searchEngine.getAllIndexedFiles()) }
@@ -523,6 +524,7 @@ private fun DesktopMainShell(
     fun refreshMetadata() {
         val currentWs = searchEngine.getActiveWorkspaceId()
         workspaces = searchEngine.getAllWorkspaces()
+        deletedWorkspaceIds = searchEngine.getDeletedWorkspaceIds()
         activeWorkspaceId = currentWs
         stats = searchEngine.getIndexStats()
         indexedFiles = searchEngine.getAllIndexedFiles()
@@ -531,11 +533,21 @@ private fun DesktopMainShell(
 
     fun startIndexing(
         targetWorkspaces: List<Workspace> = searchEngine.getAllWorkspaces(),
-        silentIfUnchanged: Boolean = false
+        silentIfUnchanged: Boolean = false,
+        checkRestoredSources: Boolean = true
     ) {
         if (indexProgress.isIndexing || targetWorkspaces.isEmpty()) return
         indexingJob = scope.launch {
-            val summary = searchEngine.syncWorkspaces(targetWorkspaces) { prog ->
+            val updatedDeleted = withContext(Dispatchers.IO) {
+                searchEngine.detectAndMarkDeletedWorkspaces(includeRestored = checkRestoredSources)
+            }
+            deletedWorkspaceIds = updatedDeleted
+            val eligibleTargets = targetWorkspaces.filterNot { it.id in updatedDeleted }
+            if (eligibleTargets.isEmpty()) return@launch
+            val summary = searchEngine.syncWorkspaces(
+                workspaces = eligibleTargets,
+                checkRestoredSources = checkRestoredSources
+            ) { prog ->
                 indexProgress = prog
             }
             refreshMetadata()
@@ -574,8 +586,19 @@ private fun DesktopMainShell(
     val folderWatcher = remember {
         DesktopFolderWatcher(debounceMs = 2500L) {
             withContext(Dispatchers.Main) {
+                val updatedDeleted = withContext(Dispatchers.IO) {
+                    searchEngine.detectAndMarkDeletedWorkspaces(includeRestored = false)
+                }
+                deletedWorkspaceIds = updatedDeleted
                 if (!indexProgress.isIndexing) {
-                    startIndexing(searchEngine.getAllWorkspaces(), silentIfUnchanged = true)
+                    val activeTargets = searchEngine.getAllWorkspaces().filterNot { it.id in updatedDeleted }
+                    if (activeTargets.isNotEmpty()) {
+                        startIndexing(
+                            targetWorkspaces = activeTargets,
+                            silentIfUnchanged = true,
+                            checkRestoredSources = false
+                        )
+                    }
                 }
             }
         }
@@ -584,15 +607,43 @@ private fun DesktopMainShell(
         onDispose { folderWatcher.close() }
     }
     val canUseBackgroundSync = licenseManager.canUseBackgroundSync()
-    LaunchedEffect(workspaces, backgroundSyncEnabled, canUseBackgroundSync) {
-        val activeSync = backgroundSyncEnabled && canUseBackgroundSync
-        folderWatcher.updateWatchedWorkspaces(workspaces, activeSync)
+    LaunchedEffect(workspaces, deletedWorkspaceIds, backgroundSyncEnabled, canUseBackgroundSync) {
+        val watchableWorkspaces = workspaces.filterNot { it.id in deletedWorkspaceIds }
+        val activeSync = backgroundSyncEnabled && canUseBackgroundSync && watchableWorkspaces.isNotEmpty()
+        folderWatcher.updateWatchedWorkspaces(watchableWorkspaces, activeSync)
     }
 
-    // Startup differential sync if workspaces exist
+    // Startup deleted-folder reconciliation and differential sync
     LaunchedEffect(Unit) {
-        if (workspaces.isNotEmpty()) {
-            startIndexing(workspaces, silentIfUnchanged = true)
+        val updatedDeleted = withContext(Dispatchers.IO) {
+            searchEngine.detectAndMarkDeletedWorkspaces(includeRestored = true)
+        }
+        deletedWorkspaceIds = updatedDeleted
+        val activeTargets = workspaces.filterNot { it.id in updatedDeleted }
+        if (activeTargets.isNotEmpty()) {
+            startIndexing(
+                targetWorkspaces = activeTargets,
+                silentIfUnchanged = true,
+                checkRestoredSources = true
+            )
+        }
+    }
+
+    LaunchedEffect(currentTab) {
+        if (currentTab == DesktopTab.WORKSPACES) {
+            val previousDeleted = deletedWorkspaceIds
+            val updatedDeleted = withContext(Dispatchers.IO) {
+                searchEngine.detectAndMarkDeletedWorkspaces(includeRestored = true)
+            }
+            deletedWorkspaceIds = updatedDeleted
+            val restoredIds = previousDeleted - updatedDeleted
+            if (restoredIds.isNotEmpty() && !indexProgress.isIndexing) {
+                startIndexing(
+                    targetWorkspaces = workspaces.filter { it.id in restoredIds },
+                    silentIfUnchanged = true,
+                    checkRestoredSources = true
+                )
+            }
         }
     }
 
@@ -688,7 +739,9 @@ private fun DesktopMainShell(
     }
     var selectionSummary by remember { mutableStateOf<String?>(null) }
     var resultsSummary by remember { mutableStateOf(0 to 0) }
-    val watcherActive = backgroundSyncEnabled && canUseBackgroundSync && workspaces.isNotEmpty()
+    val watcherActive = backgroundSyncEnabled &&
+        canUseBackgroundSync &&
+        workspaces.any { it.id !in deletedWorkspaceIds }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompactWidth = maxWidth < 1100.dp
@@ -732,7 +785,7 @@ private fun DesktopMainShell(
                         !indexProgress.isIndexing
                     ) {
                         val targets = activeWorkspace?.let { listOf(it) } ?: workspaces
-                        startIndexing(targets, silentIfUnchanged = false)
+                        startIndexing(targets, silentIfUnchanged = false, checkRestoredSources = true)
                         true
                     } else {
                         false
@@ -885,7 +938,7 @@ private fun DesktopMainShell(
                             },
                             onRefreshIndex = {
                                 val targets = activeWorkspace?.let { listOf(it) } ?: workspaces
-                                startIndexing(targets, silentIfUnchanged = false)
+                                startIndexing(targets, silentIfUnchanged = false, checkRestoredSources = true)
                             },
                             onFilterChange = { searchFilter = it },
                             onOpenWorkspaces = { currentTab = DesktopTab.WORKSPACES },
@@ -989,7 +1042,7 @@ private fun DesktopMainShell(
                                 refreshMetadata()
                             },
                             onAddFolderClick = {
-                                if (!licenseManager.canAddWorkspace(workspaces.size)) {
+                                if (!licenseManager.canAddWorkspace(workspaces.size) && deletedWorkspaceIds.isEmpty()) {
                                     workspaceBanner = "تم بلوغ الحد الأقصى للمجلدات المسموح بها في الترخيص الحالي."
                                     return@DesktopWorkspacesScreen
                                 }
@@ -1086,8 +1139,11 @@ private fun DesktopMainShell(
                                     "تعذر حذف المجلد «${ws.name}»."
                                 }
                             },
-                            onRefreshIndex = { startIndexing(workspaces, silentIfUnchanged = false) },
-                            onCancelIndexing = { indexingJob?.cancel() }
+                            onRefreshIndex = {
+                                startIndexing(workspaces, silentIfUnchanged = false, checkRestoredSources = true)
+                            },
+                            onCancelIndexing = { indexingJob?.cancel() },
+                            deletedWorkspaceIds = deletedWorkspaceIds
                         )
                     }
 

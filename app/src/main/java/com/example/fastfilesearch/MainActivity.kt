@@ -259,6 +259,9 @@ class MainActivity : FragmentActivity() {
                                 onDeleteAiInstructionPreset = { presetId, displayed, sig ->
                                     viewModel.onDeleteAiInstructionPreset(presetId, displayed, sig)
                                 },
+                                onCheckDeletedWorkspaces = {
+                                    viewModel.checkDeletedWorkspaces()
+                                },
                                 lockManager = lockManager
                             )
                         }

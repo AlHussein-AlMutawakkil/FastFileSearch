@@ -76,6 +76,7 @@ class SearchEngine(
         private const val KEY_FOLDER_NAME = "saved_folder_name"
         private const val KEY_ACTIVE_WORKSPACE_ID = "active_workspace_id"
         private const val KEY_BACKGROUND_SYNC_ENABLED = "background_sync_enabled"
+        private const val KEY_DELETED_WORKSPACE_IDS = "deleted_workspace_ids"
         private const val KEY_STRETCH_SINGLE_COLUMN = "stretch_single_column"
         private const val KEY_SHOW_ALL_ROWS = "show_all_rows"
         private const val KEY_VERTICAL_COPY_FORMAT = "vertical_copy_format"
@@ -88,6 +89,8 @@ class SearchEngine(
         private const val KEY_AI_INSTRUCTION_PRESETS = "local_ai_instruction_presets"
         private const val KEY_ACTIVE_AI_INSTRUCTION_PRESET_ID = "active_local_ai_instruction_preset_id"
         private const val PARALLEL_WORKERS = 4
+
+        const val ORIGINAL_FILE_MISSING_MESSAGE = "الملف الأصلي غير متاح على الجهاز"
     }
 
     private val dbHelper = SearchDatabaseHelper.getInstance(context, autoInitialize = initializeDatabaseImmediately)
@@ -164,13 +167,40 @@ class SearchEngine(
         return dbHelper.getWorkspace(id)
     }
 
+    fun isMatchingWorkspaceUri(existingUriString: String, pickedUri: Uri): Boolean {
+        if (existingUriString == pickedUri.toString()) return true
+        return try {
+            val existingUri = Uri.parse(existingUriString)
+            if (existingUri.scheme.equals("content", ignoreCase = true) &&
+                pickedUri.scheme.equals("content", ignoreCase = true) &&
+                existingUri.authority == pickedUri.authority
+            ) {
+                DocumentsContract.getTreeDocumentId(existingUri) == DocumentsContract.getTreeDocumentId(pickedUri)
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun findMatchingWorkspace(uri: Uri): Workspace? {
+        return dbHelper.getAllWorkspaces().firstOrNull { isMatchingWorkspaceUri(it.uri, uri) }
+    }
+
     fun addWorkspace(uri: Uri, folderName: String = ""): Workspace {
+        val existing = findMatchingWorkspace(uri)
         // Persist SAF permissions
         try {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
             context.contentResolver.takePersistableUriPermission(uri, flags)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to take persistable URI permission for $uri", e)
+        }
+
+        if (existing != null) {
+            clearWorkspaceSourceDeleted(existing.id)
+            return existing
         }
 
         val resolvedName = if (folderName.isNotBlank()) {
@@ -187,6 +217,7 @@ class SearchEngine(
             addedAt = System.currentTimeMillis()
         )
         dbHelper.insertWorkspace(workspace)
+        clearWorkspaceSourceDeleted(workspace.id)
 
         // Set as active workspace if none was active
         if (getActiveWorkspaceId() == null) {
@@ -206,11 +237,86 @@ class SearchEngine(
 
     fun deleteWorkspaceWithStats(id: String): SearchDatabaseHelper.WorkspaceDeleteStats {
         val stats = dbHelper.deleteWorkspaceWithStats(id)
+        clearWorkspaceSourceDeleted(id)
         if (getActiveWorkspaceId() == id) {
             val remaining = dbHelper.getAllWorkspaces()
             setActiveWorkspaceId(remaining.firstOrNull()?.id)
         }
         return stats
+    }
+
+    fun getDeletedWorkspaceIds(): Set<String> {
+        return (prefs.getStringSet(KEY_DELETED_WORKSPACE_IDS, emptySet()) ?: emptySet()).toSet()
+    }
+
+    fun isWorkspaceSourceDeleted(workspaceId: String): Boolean {
+        return workspaceId in getDeletedWorkspaceIds()
+    }
+
+    fun markWorkspaceSourceDeleted(workspaceId: String) {
+        val updated = HashSet(getDeletedWorkspaceIds())
+        if (updated.add(workspaceId)) {
+            prefs.edit().putStringSet(KEY_DELETED_WORKSPACE_IDS, updated).apply()
+        }
+    }
+
+    fun clearWorkspaceSourceDeleted(workspaceId: String) {
+        val updated = HashSet(getDeletedWorkspaceIds())
+        if (updated.remove(workspaceId)) {
+            prefs.edit().putStringSet(KEY_DELETED_WORKSPACE_IDS, updated).apply()
+        }
+    }
+
+    fun isWorkspaceSourceAvailable(workspace: Workspace): Boolean {
+        return try {
+            val uri = Uri.parse(workspace.uri)
+            if (uri.scheme.equals("file", ignoreCase = true)) {
+                val path = uri.path ?: return false
+                val dir = java.io.File(path)
+                return dir.exists() && dir.isDirectory
+            }
+            val hasPermission = context.contentResolver.persistedUriPermissions.any {
+                it.uri == uri && it.isReadPermission
+            }
+            if (!hasPermission) return false
+            val docFile = DocumentFile.fromTreeUri(context, uri)
+            docFile != null && docFile.exists() && docFile.isDirectory
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Reconciles workspace source availability:
+     * - Missing active workspaces are marked as deleted (without wiping indexed rows).
+     * - If [includeRestored] is true and a previously-deleted workspace directory returns at the
+     *   same path and name with accessible permissions, its deleted marker is cleared so normal
+     *   icon and differential sync resume.
+     */
+    fun checkAndMarkDeletedWorkspaces(
+        workspaces: List<Workspace> = dbHelper.getAllWorkspaces(),
+        includeRestored: Boolean = true
+    ): Set<String> {
+        val updated = HashSet(getDeletedWorkspaceIds())
+        var changed = false
+        for (ws in workspaces) {
+            val available = isWorkspaceSourceAvailable(ws)
+            if (available && includeRestored && ws.id in updated) {
+                updated.remove(ws.id)
+                changed = true
+            } else if (!available && ws.id !in updated) {
+                updated.add(ws.id)
+                changed = true
+            }
+        }
+        if (changed) {
+            if (updated.isEmpty()) {
+                prefs.edit().remove(KEY_DELETED_WORKSPACE_IDS).apply()
+            } else {
+                prefs.edit().putStringSet(KEY_DELETED_WORKSPACE_IDS, updated).apply()
+            }
+        }
+        return updated.toSet()
     }
 
     fun getActiveWorkspaceId(): String? {
@@ -373,18 +479,23 @@ class SearchEngine(
      */
     suspend fun syncWorkspaceIncremental(
         workspace: Workspace,
+        checkRestoredSources: Boolean = true,
         onProgress: (IndexProgress) -> Unit = {}
     ): SyncSummary = syncMutex.withLock {
         withContext(Dispatchers.IO) {
+            val wasDeleted = isWorkspaceSourceDeleted(workspace.id)
+            if (wasDeleted && !checkRestoredSources) {
+                return@withContext SyncSummary()
+            }
             val uri = Uri.parse(workspace.uri)
 
-            // Validate SAF permission
-            val hasPermission = context.contentResolver.persistedUriPermissions.any {
-                it.uri == uri && it.isReadPermission
-            }
-            if (!hasPermission) {
-                Log.w(TAG, "Workspace permission not persisted or revoked for: ${workspace.name}")
+            if (!isWorkspaceSourceAvailable(workspace)) {
+                Log.w(TAG, "Workspace source deleted or unavailable; preserving index for: ${workspace.name}")
+                markWorkspaceSourceDeleted(workspace.id)
                 return@withContext SyncSummary()
+            }
+            if (wasDeleted) {
+                clearWorkspaceSourceDeleted(workspace.id)
             }
 
             onProgress(
@@ -398,6 +509,11 @@ class SearchEngine(
 
             // 1. Discover current files in folder
             val discoveredFiles = scanDirectoryTree(uri)
+            if (discoveredFiles.isEmpty() && !isWorkspaceSourceAvailable(workspace)) {
+                markWorkspaceSourceDeleted(workspace.id)
+                onProgress(IndexProgress(isIndexing = false))
+                return@withContext SyncSummary()
+            }
             val discoveredMap = discoveredFiles.associateBy { it.uri.toString() }
 
             // 2. Load existing records for this workspace
@@ -494,40 +610,43 @@ class SearchEngine(
      * Requirement 2 & 3: Incremental differential indexing for ALL workspaces.
      */
     suspend fun syncAllWorkspacesIncremental(
+        checkRestoredSources: Boolean = true,
         onProgress: (IndexProgress) -> Unit = {}
     ): SyncSummary = syncMutex.withLock {
         withContext(Dispatchers.IO) {
             val workspaces = dbHelper.getAllWorkspaces()
+            val deletedIds = checkAndMarkDeletedWorkspaces(
+                workspaces = workspaces,
+                includeRestored = checkRestoredSources
+            )
+            val activeWorkspaces = workspaces.filterNot { it.id in deletedIds }
             var totalSummary = SyncSummary()
 
-            for ((index, ws) in workspaces.withIndex()) {
-                onProgress(
-                    IndexProgress(
-                        current = index,
-                        total = workspaces.size,
-                        isIndexing = true,
-                        statusMessage = "مزامنة [${index + 1}/${workspaces.size}]: ${ws.name}"
-                    )
-                )
-
-                val uri = Uri.parse(ws.uri)
-                val hasPermission = context.contentResolver.persistedUriPermissions.any {
-                    it.uri == uri && it.isReadPermission
-                }
-                if (!hasPermission) {
-                    Log.w(TAG, "Skipping workspace without permission: ${ws.name}")
+            for ((index, ws) in activeWorkspaces.withIndex()) {
+                if (!isWorkspaceSourceAvailable(ws)) {
+                    Log.w(TAG, "Marking missing workspace source as deleted; preserving index: ${ws.name}")
+                    markWorkspaceSourceDeleted(ws.id)
                     continue
                 }
 
+                onProgress(
+                    IndexProgress(
+                        current = index,
+                        total = activeWorkspaces.size,
+                        isIndexing = true,
+                        statusMessage = "مزامنة [${index + 1}/${activeWorkspaces.size}]: ${ws.name}"
+                    )
+                )
+
                 // Call inner logic directly (since mutex is already locked)
-                val summary = internalSyncWorkspace(ws, onProgress)
+                val summary = internalSyncWorkspace(ws, checkRestoredSources, onProgress)
                 totalSummary += summary
             }
 
             onProgress(
                 IndexProgress(
-                    current = workspaces.size,
-                    total = workspaces.size,
+                    current = activeWorkspaces.size,
+                    total = activeWorkspaces.size,
                     isIndexing = false,
                     statusMessage = "اكتملت المزامنة لجميع المجلدات"
                 )
@@ -539,10 +658,24 @@ class SearchEngine(
 
     private suspend fun internalSyncWorkspace(
         workspace: Workspace,
+        checkRestoredSources: Boolean,
         onProgress: (IndexProgress) -> Unit
     ): SyncSummary {
+        val wasDeleted = isWorkspaceSourceDeleted(workspace.id)
+        if (wasDeleted && !checkRestoredSources) return SyncSummary()
+        if (!isWorkspaceSourceAvailable(workspace)) {
+            markWorkspaceSourceDeleted(workspace.id)
+            return SyncSummary()
+        }
+        if (wasDeleted) {
+            clearWorkspaceSourceDeleted(workspace.id)
+        }
         val uri = Uri.parse(workspace.uri)
         val discoveredFiles = scanDirectoryTree(uri)
+        if (discoveredFiles.isEmpty() && !isWorkspaceSourceAvailable(workspace)) {
+            markWorkspaceSourceDeleted(workspace.id)
+            return SyncSummary()
+        }
         val discoveredMap = discoveredFiles.associateBy { it.uri.toString() }
         val existingMap = dbHelper.getIndexedFiles(workspace.id)
 
@@ -643,6 +776,14 @@ class SearchEngine(
 
     private fun scanDirectoryTree(treeUri: Uri): List<DiscoveredFile> {
         val results = mutableListOf<DiscoveredFile>()
+        if (treeUri.scheme.equals("file", ignoreCase = true)) {
+            val rootPath = treeUri.path ?: return results
+            val rootDir = java.io.File(rootPath)
+            if (rootDir.exists() && rootDir.isDirectory) {
+                scanLocalDirectoryRecursive(rootDir, results)
+            }
+            return results
+        }
 
         try {
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -656,6 +797,28 @@ class SearchEngine(
         }
 
         return results
+    }
+
+    private fun scanLocalDirectoryRecursive(
+        dir: java.io.File,
+        results: MutableList<DiscoveredFile>
+    ) {
+        val children = dir.listFiles() ?: return
+        for (child in children) {
+            if (child.isDirectory) {
+                scanLocalDirectoryRecursive(child, results)
+            } else if (child.isFile && FileParserDispatcher.isSupportedFile(child.name)) {
+                results.add(
+                    DiscoveredFile(
+                        uri = Uri.fromFile(child),
+                        name = child.name,
+                        size = child.length(),
+                        lastModified = child.lastModified(),
+                        mimeType = null
+                    )
+                )
+            }
+        }
     }
 
     private fun scanFolderRecursive(
@@ -777,13 +940,40 @@ class SearchEngine(
     }
 
     fun clearAll() {
-        prefs.edit().remove(KEY_FOLDER_URI).remove(KEY_FOLDER_NAME).remove(KEY_ACTIVE_WORKSPACE_ID).apply()
+        prefs.edit()
+            .remove(KEY_FOLDER_URI)
+            .remove(KEY_FOLDER_NAME)
+            .remove(KEY_ACTIVE_WORKSPACE_ID)
+            .remove(KEY_DELETED_WORKSPACE_IDS)
+            .apply()
         dbHelper.clearAll()
+    }
+
+    private fun isOriginalFileAccessible(uri: Uri): Boolean {
+        return try {
+            when (uri.scheme?.lowercase()) {
+                "file" -> uri.path?.let { java.io.File(it).exists() } == true
+                "content" -> {
+                    val doc = DocumentFile.fromSingleUri(context, uri)
+                    if (doc != null && doc.exists() && doc.canRead()) {
+                        true
+                    } else {
+                        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+                    }
+                }
+                else -> false
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun openFile(fileUriString: String): Result<Unit> {
         return try {
             val uri = Uri.parse(fileUriString)
+            if (!isOriginalFileAccessible(uri)) {
+                return Result.failure(IllegalStateException(ORIGINAL_FILE_MISSING_MESSAGE))
+            }
             val mimeType = context.contentResolver.getType(uri) ?: "*/*"
 
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -796,6 +986,9 @@ class SearchEngine(
         } catch (e: Exception) {
             try {
                 val uri = Uri.parse(fileUriString)
+                if (!isOriginalFileAccessible(uri)) {
+                    return Result.failure(IllegalStateException(ORIGINAL_FILE_MISSING_MESSAGE))
+                }
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(uri, "*/*")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

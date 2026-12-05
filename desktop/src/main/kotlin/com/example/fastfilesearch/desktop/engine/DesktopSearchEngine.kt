@@ -60,6 +60,7 @@ class DesktopSearchEngine(
         private const val KEY_SEARCH_HISTORY = "search_history_list"
         private const val KEY_BACKGROUND_SYNC_ENABLED = "background_sync_enabled"
         private const val KEY_ACTIVE_WORKSPACE_ID = "active_workspace_id"
+        private const val KEY_DELETED_WORKSPACE_IDS = "deleted_workspace_ids"
         private const val PARALLEL_WORKERS = 4
     }
 
@@ -83,7 +84,10 @@ class DesktopSearchEngine(
         val existing = dbHelper.getAllWorkspaces().firstOrNull {
             File(it.path).canonicalPath.equals(canonical.path, ignoreCase = true)
         }
-        if (existing != null) return existing
+        if (existing != null) {
+            clearWorkspaceSourceDeleted(existing.id)
+            return existing
+        }
 
         val ws = Workspace(
             id = UUID.randomUUID().toString(),
@@ -92,6 +96,7 @@ class DesktopSearchEngine(
             addedAt = System.currentTimeMillis()
         )
         dbHelper.insertWorkspace(ws)
+        clearWorkspaceSourceDeleted(ws.id)
         return ws
     }
 
@@ -101,10 +106,98 @@ class DesktopSearchEngine(
 
     fun deleteWorkspaceWithStats(workspaceId: String): WorkspaceDeleteStats {
         val stats = dbHelper.deleteWorkspaceWithStats(workspaceId)
+        clearWorkspaceSourceDeleted(workspaceId)
         if (getActiveWorkspaceId() == workspaceId) {
             setActiveWorkspaceId(null)
         }
         return stats
+    }
+
+    fun getDeletedWorkspaceIds(): Set<String> = synchronized(prefsLock) {
+        val raw = DesktopAppStorage.loadProperties(settingsFile).getProperty(KEY_DELETED_WORKSPACE_IDS).orEmpty()
+        if (raw.isBlank()) return@synchronized emptySet()
+        raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    fun isWorkspaceSourceDeleted(workspaceId: String): Boolean {
+        return workspaceId in getDeletedWorkspaceIds()
+    }
+
+    fun markWorkspaceSourceDeleted(workspaceId: String) = synchronized(prefsLock) {
+        val props = DesktopAppStorage.loadProperties(settingsFile)
+        val current = props.getProperty(KEY_DELETED_WORKSPACE_IDS).orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        if (current.add(workspaceId)) {
+            props.setProperty(KEY_DELETED_WORKSPACE_IDS, current.joinToString(","))
+            DesktopAppStorage.saveProperties(settingsFile, props)
+        }
+    }
+
+    fun clearWorkspaceSourceDeleted(workspaceId: String) = synchronized(prefsLock) {
+        val props = DesktopAppStorage.loadProperties(settingsFile)
+        val current = props.getProperty(KEY_DELETED_WORKSPACE_IDS).orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        if (current.remove(workspaceId)) {
+            if (current.isEmpty()) {
+                props.remove(KEY_DELETED_WORKSPACE_IDS)
+            } else {
+                props.setProperty(KEY_DELETED_WORKSPACE_IDS, current.joinToString(","))
+            }
+            DesktopAppStorage.saveProperties(settingsFile, props)
+        }
+    }
+
+    fun isFolderPresentOnDisk(workspace: Workspace): Boolean {
+        return try {
+            val dir = File(workspace.path)
+            dir.exists() && dir.isDirectory
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Reconciles workspace source availability:
+     * - Missing active workspaces are marked as deleted (without wiping indexed rows).
+     * - If [includeRestored] is true and a previously-deleted workspace directory returns at the
+     *   same path and name, it is un-marked so normal icon, watching, and differential sync resume.
+     */
+    fun detectAndMarkDeletedWorkspaces(
+        workspaces: List<Workspace> = getAllWorkspaces(),
+        includeRestored: Boolean = true
+    ): Set<String> = synchronized(prefsLock) {
+        val props = DesktopAppStorage.loadProperties(settingsFile)
+        val deleted = props.getProperty(KEY_DELETED_WORKSPACE_IDS).orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        var changed = false
+        for (ws in workspaces) {
+            val present = isFolderPresentOnDisk(ws)
+            if (present && includeRestored && ws.id in deleted) {
+                deleted.remove(ws.id)
+                changed = true
+            } else if (!present && ws.id !in deleted) {
+                deleted.add(ws.id)
+                changed = true
+            }
+        }
+        if (changed) {
+            if (deleted.isEmpty()) {
+                props.remove(KEY_DELETED_WORKSPACE_IDS)
+            } else {
+                props.setProperty(KEY_DELETED_WORKSPACE_IDS, deleted.joinToString(","))
+            }
+            DesktopAppStorage.saveProperties(settingsFile, props)
+        }
+        deleted.toSet()
     }
 
     fun getActiveWorkspaceId(): String? = synchronized(prefsLock) {
@@ -297,6 +390,7 @@ class DesktopSearchEngine(
 
     suspend fun syncWorkspaces(
         workspaces: List<Workspace> = getAllWorkspaces(),
+        checkRestoredSources: Boolean = true,
         onProgress: (IndexProgress) -> Unit = {}
     ): SyncSummary = withContext(Dispatchers.IO) {
         syncMutex.withLock {
@@ -304,7 +398,7 @@ class DesktopSearchEngine(
             try {
                 for (ws in workspaces) {
                     currentCoroutineContext().ensureActive()
-                    val wsSummary = syncSingleWorkspace(ws, onProgress)
+                    val wsSummary = syncSingleWorkspace(ws, checkRestoredSources, onProgress)
                     totalSummary = SyncSummary(
                         totalFound = totalSummary.totalFound + wsSummary.totalFound,
                         indexedCount = totalSummary.indexedCount + wsSummary.indexedCount,
@@ -323,10 +417,19 @@ class DesktopSearchEngine(
 
     private suspend fun syncSingleWorkspace(
         workspace: Workspace,
+        checkRestoredSources: Boolean,
         onProgress: (IndexProgress) -> Unit
     ): SyncSummary {
+        val wasDeleted = isWorkspaceSourceDeleted(workspace.id)
+        if (wasDeleted && !checkRestoredSources) return SyncSummary()
         val rootDir = File(workspace.path)
-        if (!rootDir.exists() || !rootDir.isDirectory) return SyncSummary()
+        if (!rootDir.exists() || !rootDir.isDirectory) {
+            markWorkspaceSourceDeleted(workspace.id)
+            return SyncSummary()
+        }
+        if (wasDeleted) {
+            clearWorkspaceSourceDeleted(workspace.id)
+        }
 
         onProgress(
             IndexProgress(
@@ -336,6 +439,10 @@ class DesktopSearchEngine(
         )
 
         val discovered = discoverSupportedFiles(rootDir)
+        if (!rootDir.exists() || !rootDir.isDirectory) {
+            markWorkspaceSourceDeleted(workspace.id)
+            return SyncSummary()
+        }
         val existing = dbHelper.getIndexedFilesForWorkspace(workspace.id)
         val discoveredPaths = discovered.map { it.absolutePath }.toHashSet()
 

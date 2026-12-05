@@ -30,9 +30,16 @@ class BackgroundSyncWorker(
             return Result.success()
         }
 
+        val deletedIds = searchEngine.getDeletedWorkspaceIds()
+        val activeWorkspaces = searchEngine.getAllWorkspaces().filterNot { it.id in deletedIds }
+        if (activeWorkspaces.isEmpty()) {
+            Log.d(TAG, "No non-deleted active workspaces to sync. Skipping.")
+            return Result.success()
+        }
+
         return try {
             Log.i(TAG, "Starting silent incremental background sync across all workspaces...")
-            val summary = searchEngine.syncAllWorkspacesIncremental()
+            val summary = searchEngine.syncAllWorkspacesIncremental(checkRestoredSources = false)
             Log.i(TAG, "Background sync completed: ${summary.indexedCount} indexed, ${summary.skippedCount} skipped, ${summary.deletedCount} deleted.")
             Result.success()
         } catch (t: Throwable) {

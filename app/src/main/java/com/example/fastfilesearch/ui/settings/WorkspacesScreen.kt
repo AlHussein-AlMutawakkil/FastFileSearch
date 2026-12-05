@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FolderDelete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +78,7 @@ fun WorkspacesScreen(
     onAddWorkspace: (Uri, String) -> Unit,
     onRenameWorkspace: (String, String) -> Unit,
     onDeleteWorkspace: (String) -> Unit,
+    onCheckDeletedWorkspaces: () -> Unit = {},
     onDismissStatusMessage: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -83,6 +87,10 @@ fun WorkspacesScreen(
     val context = LocalContext.current
 
     BackHandler(enabled = !uiState.isDeletingWorkspace, onBack = onBack)
+
+    LaunchedEffect(Unit) {
+        onCheckDeletedWorkspaces()
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -201,6 +209,7 @@ fun WorkspacesScreen(
                         WorkspaceRowItem(
                             workspace = ws,
                             isSelected = uiState.activeWorkspace?.id == ws.id,
+                            isSourceDeleted = ws.id in uiState.deletedWorkspaceIds,
                             enabled = !uiState.isDeletingWorkspace,
                             onSelect = { onSelectWorkspace(ws.id) },
                             onRenameClick = {
@@ -228,7 +237,7 @@ fun WorkspacesScreen(
                 onClick = {
                     val licenseManager = LicenseManager.getInstance(context)
                     val lockManager = AppLockManager.getInstance(context)
-                    if (!licenseManager.canAddWorkspace(uiState.workspaces.size)) {
+                    if (!licenseManager.canAddWorkspace(uiState.workspaces.size) && uiState.deletedWorkspaceIds.isEmpty()) {
                         val maxAllowed = licenseManager.getActivePayload()?.maxWorkspaces ?: 0
                         Toast.makeText(
                             context,
@@ -364,6 +373,7 @@ fun WorkspacesScreen(
 private fun WorkspaceRowItem(
     workspace: Workspace,
     isSelected: Boolean,
+    isSourceDeleted: Boolean = false,
     enabled: Boolean = true,
     onSelect: () -> Unit,
     onRenameClick: () -> Unit,
@@ -387,9 +397,9 @@ private fun WorkspaceRowItem(
             modifier = Modifier.weight(1f)
         ) {
             Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = colors.textPrimary,
+                imageVector = if (isSourceDeleted) Icons.Outlined.FolderDelete else Icons.Default.Folder,
+                contentDescription = if (isSourceDeleted) "مجلد محذوف" else null,
+                tint = if (isSourceDeleted) Color(0xFFE53935) else colors.textPrimary,
                 modifier = Modifier.size(22.dp)
             )
             Text(

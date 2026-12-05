@@ -777,7 +777,7 @@ class DesktopDatabaseHelper(
     private fun buildContainsMatchExpr(tokens: List<String>): String? {
         val clean = tokens.map(::sanitizeFtsToken).filter { it.isNotEmpty() }
         if (clean.isEmpty()) return null
-        return clean.joinToString(" ") { tok ->
+        return clean.joinToString(" AND ") { tok ->
             val variants = LinkedHashSet<String>(12)
             variants.add(tok)
             if (tok.startsWith("ال") && tok.length >= 2) {
