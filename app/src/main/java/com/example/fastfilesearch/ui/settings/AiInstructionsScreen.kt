@@ -3,7 +3,6 @@ package com.example.fastfilesearch.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,6 +52,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.ai.AiInstructionPreset
+import com.example.fastfilesearch.ui.components.AppDialogNotificationOverlay
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.AppPrimaryButton
 import com.example.fastfilesearch.ui.designsystem.AppSecondaryButton
@@ -152,25 +153,28 @@ fun AiInstructionsScreen(
                     )
                 },
                 text = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = target.instructions,
-                            fontSize = 13.5.sp,
-                            lineHeight = 20.sp,
-                            color = colors.textPrimary
-                        )
+                    Box {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = target.instructions,
+                                fontSize = 13.5.sp,
+                                lineHeight = 20.sp,
+                                color = colors.textPrimary
+                            )
+                        }
+                        AppDialogNotificationOverlay()
                     }
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("تعليمات ${target.title}", target.instructions))
-                        Toast.makeText(context, "تم نسخ النص إلى الحافظة", Toast.LENGTH_SHORT).show()
+                        AppNotificationManager.show("تم نسخ النص إلى الحافظة")
                     }) {
                         Text("نسخ النص", color = colors.controlActiveBackground, fontWeight = FontWeight.Bold)
                     }
@@ -292,7 +296,7 @@ fun AiInstructionsScreen(
                                     onSavePreset(updated)
                                     isAddingOrEditing = false
                                 } else {
-                                    Toast.makeText(context, "يرجى كتابة اسم القالب ونص التعليمات", Toast.LENGTH_SHORT).show()
+                                    AppNotificationManager.show("يرجى كتابة اسم القالب ونص التعليمات")
                                 }
                             },
                             modifier = Modifier.weight(1f)

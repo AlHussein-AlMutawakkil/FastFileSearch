@@ -1,6 +1,5 @@
 package com.example.fastfilesearch.ui.licensing
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +61,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.licensing.LicenseStatus
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.AppNavigationRow
 import com.example.fastfilesearch.ui.designsystem.AppPrimaryButton
@@ -391,7 +391,7 @@ fun LicenseSettingsScreen(
                                                 payload = res.payload
                                                 savedLicenseCode = licenseManager.getSavedLicenseCode()
                                                 showUpdateDialog = false
-                                                Toast.makeText(context, "تم تحديث الترخيص بنجاح", Toast.LENGTH_SHORT).show()
+                                                AppNotificationManager.show("تم تحديث الترخيص بنجاح")
                                             } else {
                                                 updateError = res.errorMessage ?: "كود التفعيل غير صالح"
                                             }
@@ -429,9 +429,12 @@ fun LicenseSettingsScreen(
                             licenseStatus = res.status
                             payload = res.payload
                             savedLicenseCode = licenseManager.getSavedLicenseCode()
-                            Toast.makeText(context, "تم تحديث الترخيص بنجاح", Toast.LENGTH_SHORT).show()
+                            AppNotificationManager.show("تم تحديث الترخيص بنجاح")
                         } else {
-                            Toast.makeText(context, res.errorMessage ?: "كود التفعيل غير صالح", Toast.LENGTH_LONG).show()
+                            AppNotificationManager.show(
+                                message = res.errorMessage ?: "كود التفعيل غير صالح",
+                                longDuration = true
+                            )
                         }
                     },
                     onDismiss = { showQrScannerDialog = false }

@@ -3,7 +3,6 @@ package com.example.fastfilesearch
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -53,6 +52,8 @@ import com.example.fastfilesearch.database.DatabaseInitProgress
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.security.AppLockManager
 import com.example.fastfilesearch.ui.SearchScreen
+import com.example.fastfilesearch.ui.components.AppBottomNotificationOverlay
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.LocalAppColors
 import com.example.fastfilesearch.ui.designsystem.ProvideAppDesignTokens
 import com.example.fastfilesearch.ui.licensing.LicenseActivationScreen
@@ -128,6 +129,7 @@ class MainActivity : FragmentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         color = colors.screenBackground
                     ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                         if (!isLicenseActive) {
                             LicenseActivationScreen(
                                 licenseManager = licenseManager,
@@ -167,7 +169,7 @@ class MainActivity : FragmentActivity() {
                                 contract = ActivityResultContracts.OpenDocumentTree()
                             ) { uri ->
                                 if (uri != null) {
-                                    val docFile = DocumentFile.fromTreeUri(this, uri)
+                                    val docFile = DocumentFile.fromTreeUri(this@MainActivity, uri)
                                     val folderName = docFile?.name ?: uri.lastPathSegment ?: "المجلد المحدد"
                                     viewModel.onFolderSelected(uri, folderName)
                                 }
@@ -179,11 +181,10 @@ class MainActivity : FragmentActivity() {
                                     val currentCount = viewModel.uiState.value.workspaces.size
                                     if (!licenseManager.canAddWorkspace(currentCount)) {
                                         val maxAllowed = licenseManager.getActivePayload()?.maxWorkspaces ?: 0
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            "تم الوصول إلى الحد الأقصى للمجلدات المسموح بها في ترخيصك ($maxAllowed)",
-                                            Toast.LENGTH_LONG
-                                        ).show()
+                                        AppNotificationManager.show(
+                                            message = "تم الوصول إلى الحد الأقصى للمجلدات المسموح بها في ترخيصك ($maxAllowed)",
+                                            longDuration = true
+                                        )
                                         return@SearchScreen
                                     }
                                     lockManager.suppressNextLockOnce()
@@ -191,11 +192,9 @@ class MainActivity : FragmentActivity() {
                                         folderPickerLauncher.launch(null)
                                     } catch (e: Exception) {
                                         lockManager.clearSuppressedLock()
-                                        Toast.makeText(
-                                            this@MainActivity,
-                                            "تعذر فتح منتقي المجلدات: ${e.localizedMessage}",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        AppNotificationManager.show(
+                                            "تعذر فتح منتقي المجلدات: ${e.localizedMessage}"
+                                        )
                                     }
                                 },
                                 onRefreshClick = { viewModel.onRefreshClicked() },
@@ -264,6 +263,8 @@ class MainActivity : FragmentActivity() {
                                 },
                                 lockManager = lockManager
                             )
+                        }
+                        AppBottomNotificationOverlay()
                         }
                     }
                 }

@@ -1,7 +1,6 @@
 package com.example.fastfilesearch.ui.licensing
 
 import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.LocalAppColors
 
@@ -101,7 +101,7 @@ fun DeviceRequestCodeBlock(
                     )
                     .clickable {
                         clipboardManager.setText(AnnotatedString(code))
-                        Toast.makeText(context, copyToastMessage, Toast.LENGTH_SHORT).show()
+                        AppNotificationManager.show(copyToastMessage)
                     }
                     .padding(vertical = 9.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),

@@ -2,7 +2,6 @@ package com.example.fastfilesearch.ui.licensing
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
@@ -61,6 +60,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.fastfilesearch.ui.components.AppDialogNotificationOverlay
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.AppSecondaryButton
 import com.example.fastfilesearch.ui.designsystem.LocalAppColors
@@ -101,7 +102,7 @@ fun AppQrBarcodeOnlyDialog(
         if (uri != null && qrBitmap != null) {
             AppQrCodeHelper.saveQrBitmapToUri(context, qrBitmap, uri)
                 .onSuccess {
-                    Toast.makeText(context, "تم حفظ PNG", Toast.LENGTH_SHORT).show()
+                    AppNotificationManager.show("تم حفظ PNG")
                 }
         }
     }
@@ -229,6 +230,7 @@ fun AppQrBarcodeOnlyDialog(
                         }
                     }
                 }
+                AppDialogNotificationOverlay()
             }
         }
     }

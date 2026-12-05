@@ -2,7 +2,6 @@ package com.example.fastfilesearch.ui
 
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,8 +76,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -125,6 +122,7 @@ import com.example.fastfilesearch.model.SearchResult
 import com.example.fastfilesearch.model.SupportedFileTypeGroups
 import com.example.fastfilesearch.security.AppLockManager
 import com.example.fastfilesearch.ui.components.AiReportTabContent
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.components.ColumnSortFilterDialog
 import com.example.fastfilesearch.ui.components.EmptyFolderPrompt
 import com.example.fastfilesearch.ui.components.ExcelCellDetailDialogInfo
@@ -249,7 +247,6 @@ fun SearchScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
     val clipboardManager = LocalClipboardManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
@@ -292,9 +289,9 @@ fun SearchScreen(
                         } ?: throw IllegalStateException("تعذر فتح مسار الحفظ")
                     }
                     val countSuffix = if (exportedCount > 0) " ($exportedCount عنصر)" else ""
-                    snackbarHostState.showSnackbar("تم حفظ ملف Excel بنجاح$countSuffix")
+                    AppNotificationManager.show("تم حفظ ملف Excel بنجاح$countSuffix")
                 } catch (e: Exception) {
-                    snackbarHostState.showSnackbar("فشل حفظ الملف: ${e.message}")
+                    AppNotificationManager.show("فشل حفظ الملف: ${e.message}")
                 } finally {
                     pendingWorkbookToSave = null
                     pendingExportItemCount = 0
@@ -307,9 +304,7 @@ fun SearchScreen(
             pendingExportItemCount = 0
             onSetExportingState(false, null)
             if (wb != null) {
-                coroutineScope.launch {
-                    snackbarHostState.showSnackbar("تم إلغاء حفظ ملف Excel")
-                }
+                AppNotificationManager.show("تم إلغاء حفظ ملف Excel")
             }
         }
     }
@@ -319,9 +314,7 @@ fun SearchScreen(
         buildWorkbook: () -> org.apache.poi.xssf.usermodel.XSSFWorkbook
     ) {
         if (!licenseManager.canExportExcel()) {
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar("ميزة تصدير Excel غير مشمولة في الترخيص الحالي")
-            }
+            AppNotificationManager.show("ميزة تصدير Excel غير مشمولة في الترخيص الحالي")
             return
         }
         onSetExportingState(true, "جارٍ تجهيز ملف Excel...")
@@ -335,7 +328,7 @@ fun SearchScreen(
                 createDocumentLauncher.launch("بحث_آمن_$timestamp.xlsx")
             } catch (e: Exception) {
                 onSetExportingState(false, null)
-                snackbarHostState.showSnackbar("فشل تجهيز ملف Excel: ${e.message}")
+                AppNotificationManager.show("فشل تجهيز ملف Excel: ${e.message}")
             }
         }
     }
@@ -345,9 +338,7 @@ fun SearchScreen(
         buildAndCacheFile: suspend () -> java.io.File
     ) {
         if (!licenseManager.canExportExcel()) {
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar("ميزة تصدير Excel غير مشمولة في الترخيص الحالي")
-            }
+            AppNotificationManager.show("ميزة تصدير Excel غير مشمولة في الترخيص الحالي")
             return
         }
         onSetExportingState(true, "جارٍ تجهيز ملف Excel للمشاركة...")
@@ -358,10 +349,10 @@ fun SearchScreen(
                 onSetExportingState(false, null)
                 ExcelExporter.shareExcelFile(context, file)
                 val countSuffix = if (itemCount > 0) " ($itemCount عنصر)" else ""
-                snackbarHostState.showSnackbar("تم تجهيز ملف Excel للمشاركة$countSuffix")
+                AppNotificationManager.show("تم تجهيز ملف Excel للمشاركة$countSuffix")
             } catch (e: Exception) {
                 onSetExportingState(false, null)
-                snackbarHostState.showSnackbar("فشل تصدير ملف Excel: ${e.message}")
+                AppNotificationManager.show("فشل تصدير ملف Excel: ${e.message}")
             }
         }
     }
@@ -375,7 +366,7 @@ fun SearchScreen(
     LaunchedEffect(uiState.userMessage) {
         val msg = uiState.userMessage
         if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
+            AppNotificationManager.show(msg)
             onDismissMessage()
         }
     }
@@ -514,11 +505,7 @@ fun SearchScreen(
             modelPickerLauncher.launch(arrayOf("*/*"))
         } catch (e: Exception) {
             lockManager.clearSuppressedLock()
-            Toast.makeText(
-                context,
-                "تعذر فتح مستعرض الملفات: ${e.localizedMessage}",
-                Toast.LENGTH_SHORT
-            ).show()
+            AppNotificationManager.show("تعذر فتح مستعرض الملفات: ${e.localizedMessage}")
         }
     }
 
@@ -869,7 +856,6 @@ fun SearchScreen(
             Scaffold(
                 modifier = modifier.fillMaxSize(),
                 containerColor = colors.screenBackground,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (showFloatingTabBar) {
                         Box(
@@ -967,9 +953,7 @@ fun SearchScreen(
                                             )
                                         }
                                         clipboardManager.setText(AnnotatedString(text))
-                                        coroutineScope.launch {
-                                            snackbarHostState.showSnackbar("تم نسخ ${uiState.selectionState.getFormattedCountArabic()} إلى الحافظة")
-                                        }
+                                        AppNotificationManager.show("تم نسخ ${uiState.selectionState.getFormattedCountArabic()} إلى الحافظة")
                                     }
                                 ) {
                                     Icon(
@@ -1014,9 +998,7 @@ fun SearchScreen(
                                 Box {
                                     IconButton(onClick = {
                                         if (!licenseManager.canExportExcel()) {
-                                            coroutineScope.launch {
-                                                snackbarHostState.showSnackbar("ميزة تصدير Excel غير مشمولة في الترخيص الحالي")
-                                            }
+                                            AppNotificationManager.show("ميزة تصدير Excel غير مشمولة في الترخيص الحالي")
                                         } else {
                                             showSelectionExcelMenu = true
                                         }
@@ -1466,9 +1448,7 @@ fun SearchScreen(
                                     )
                                 },
                                 onShowMessage = { msg ->
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar(msg)
-                                    }
+                                    AppNotificationManager.show(msg)
                                 },
                                 onSelectInstructionPreset = { preset ->
                                     onSelectAiInstructionPreset(
@@ -1548,9 +1528,7 @@ fun SearchScreen(
                                         IconButton(
                                             onClick = {
                                                 if (!licenseManager.canExportExcel()) {
-                                                    coroutineScope.launch {
-                                                        snackbarHostState.showSnackbar("ميزة تصدير Excel غير مشمولة في الترخيص الحالي")
-                                                    }
+                                                    AppNotificationManager.show("ميزة تصدير Excel غير مشمولة في الترخيص الحالي")
                                                 } else {
                                                     showExportAllMenu = true
                                                 }
@@ -1632,12 +1610,10 @@ fun SearchScreen(
                         ) {
                             val availableTableWidth = maxWidth
                             val tableColors = rememberExcelTableColors(isDark = isDark)
-                            val copyRowHandler: (String) -> Unit = remember(clipboardManager, coroutineScope, snackbarHostState) {
+                            val copyRowHandler: (String) -> Unit = remember(clipboardManager) {
                                 { text ->
                                     clipboardManager.setText(AnnotatedString(text))
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar("تم النسخ إلى الحافظة")
-                                    }
+                                    AppNotificationManager.show("تم النسخ إلى الحافظة")
                                 }
                             }
 
@@ -1838,9 +1814,7 @@ fun SearchScreen(
                                                 } == true,
                                                 onCopySnippet = { text ->
                                                     clipboardManager.setText(AnnotatedString(text))
-                                                    coroutineScope.launch {
-                                                        snackbarHostState.showSnackbar("تم نسخ الفقرة إلى الحافظة")
-                                                    }
+                                                    AppNotificationManager.show("تم نسخ الفقرة إلى الحافظة")
                                                 }
                                             )
                                         }

@@ -2,7 +2,6 @@ package com.example.fastfilesearch.ui
 
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -53,6 +52,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.model.RecordDetailData
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.AppSectionCard
 import com.example.fastfilesearch.ui.designsystem.AppTopBar
@@ -99,7 +99,7 @@ fun RecordDetailScreen(
                     IconButton(
                         onClick = {
                             clipboardManager.setText(AnnotatedString(formattedRecord))
-                            Toast.makeText(context, "تم نسخ بيانات السجل", Toast.LENGTH_SHORT).show()
+                            AppNotificationManager.show("تم نسخ بيانات السجل")
                         },
                         modifier = Modifier.size(40.dp)
                     ) {
@@ -185,7 +185,7 @@ fun RecordDetailScreen(
                                             if (cellValue.isNotBlank()) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 clipboardManager.setText(AnnotatedString(cellValue))
-                                                Toast.makeText(context, "تم نسخ $colName", Toast.LENGTH_SHORT).show()
+                                                AppNotificationManager.show("تم نسخ $colName")
                                             }
                                         }
                                     )

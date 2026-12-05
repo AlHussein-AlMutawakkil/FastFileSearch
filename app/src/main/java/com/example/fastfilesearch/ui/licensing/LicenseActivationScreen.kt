@@ -1,7 +1,6 @@
 package com.example.fastfilesearch.ui.licensing
 
 import android.app.Activity
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.R
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.licensing.LicenseStatus
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.AppPrimaryButton
 import com.example.fastfilesearch.ui.designsystem.AppSectionCard
@@ -264,7 +264,7 @@ fun LicenseActivationScreen(
                     onClick = {
                         val result = licenseManager.activateLicense(licenseInput)
                         if (result.status == LicenseStatus.ACTIVE) {
-                            Toast.makeText(context, "تم تفعيل الترخيص بنجاح", Toast.LENGTH_SHORT).show()
+                            AppNotificationManager.show("تم تفعيل الترخيص بنجاح")
                             onActivationSuccess()
                         } else {
                             errorMessage = result.errorMessage ?: "كود التفعيل غير صالح"
@@ -317,7 +317,7 @@ fun LicenseActivationScreen(
                         licenseInput = decoded
                         val result = licenseManager.activateLicense(decoded)
                         if (result.status == LicenseStatus.ACTIVE) {
-                            Toast.makeText(context, "تم تفعيل الترخيص بنجاح", Toast.LENGTH_SHORT).show()
+                            AppNotificationManager.show("تم تفعيل الترخيص بنجاح")
                             onActivationSuccess()
                         } else {
                             errorMessage = result.errorMessage ?: "كود التفعيل غير صالح"

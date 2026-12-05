@@ -3,7 +3,6 @@ package com.example.fastfilesearch.ui.settings
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -28,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material3.AlertDialog
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -324,7 +324,7 @@ private fun PhoneContactRow(
                     val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$internationalPhone"))
                     context.startActivity(intent)
                 } catch (_: Exception) {
-                    Toast.makeText(context, "تعذر فتح تطبيق الاتصال", Toast.LENGTH_SHORT).show()
+                    AppNotificationManager.show("تعذر فتح تطبيق الاتصال")
                 }
             }
             .padding(horizontal = 16.dp, vertical = 11.dp),
@@ -355,7 +355,7 @@ private fun PhoneContactRow(
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl))
                     context.startActivity(intent)
                 } catch (_: Exception) {
-                    Toast.makeText(context, "تعذر فتح تطبيق واتساب", Toast.LENGTH_SHORT).show()
+                    AppNotificationManager.show("تعذر فتح تطبيق واتساب")
                 }
             },
             modifier = Modifier.size(36.dp)
@@ -388,12 +388,12 @@ private fun EmailContactRow(
                         context.startActivity(intent)
                     } catch (_: Exception) {
                         clipboardManager.setText(AnnotatedString(email))
-                        Toast.makeText(context, "تم نسخ البريد الإلكتروني", Toast.LENGTH_SHORT).show()
+                        AppNotificationManager.show("تم نسخ البريد الإلكتروني")
                     }
                 },
                 onLongClick = {
                     clipboardManager.setText(AnnotatedString(email))
-                    Toast.makeText(context, "تم نسخ البريد الإلكتروني", Toast.LENGTH_SHORT).show()
+                    AppNotificationManager.show("تم نسخ البريد الإلكتروني")
                 }
             )
             .padding(horizontal = 16.dp, vertical = 14.dp),

@@ -1,6 +1,5 @@
 package com.example.fastfilesearch.ui.security
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,6 +70,7 @@ import com.example.fastfilesearch.security.AppLockMode
 import com.example.fastfilesearch.security.AutoLockTimeout
 import com.example.fastfilesearch.security.LockCredentialHelper
 import com.example.fastfilesearch.security.LockCredentialType
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.AppNavigationRow
 import com.example.fastfilesearch.ui.designsystem.AppPrimaryButton
@@ -113,7 +113,7 @@ fun AppLockSettingsScreen(
                         activity = activity,
                         title = "تأكيد الهوية",
                         onSuccess = action,
-                        onError = { Toast.makeText(context, "فشل التحقق من المقاييس الحيوية", Toast.LENGTH_SHORT).show() }
+                        onError = { AppNotificationManager.show("فشل التحقق من المقاييس الحيوية") }
                     )
                 } else {
                     action()
@@ -130,7 +130,7 @@ fun AppLockSettingsScreen(
     fun checkLicenseAllowed(): Boolean {
         val licenseManager = LicenseManager.getInstance(context)
         if (!licenseManager.canUseAppLock()) {
-            Toast.makeText(context, "ميزة قفل التطبيق غير مشمولة في الترخيص الحالي", Toast.LENGTH_SHORT).show()
+            AppNotificationManager.show("ميزة قفل التطبيق غير مشمولة في الترخيص الحالي")
             return false
         }
         return true
@@ -165,7 +165,10 @@ fun AppLockSettingsScreen(
         if (enable) {
             if (!checkLicenseAllowed()) return
             if (!AppLockManager.canAuthenticateBiometric(context)) {
-                Toast.makeText(context, "المقاييس الحيوية غير متوفرة أو لم يتم تسجيلها على هذا الجهاز", Toast.LENGTH_LONG).show()
+                AppNotificationManager.show(
+                    message = "المقاييس الحيوية غير متوفرة أو لم يتم تسجيلها على هذا الجهاز",
+                    longDuration = true
+                )
                 return
             }
             if (activity != null) {
@@ -173,10 +176,10 @@ fun AppLockSettingsScreen(
                     activity = activity,
                     title = "تأكيد تفعيل المقاييس الحيوية",
                     onSuccess = { lockManager.setLockMode(currentLockMode.withBiometric(true)) },
-                    onError = { Toast.makeText(context, "لم يتم تفعيل المقاييس الحيوية: تم إلغاء التحقق", Toast.LENGTH_SHORT).show() }
+                    onError = { AppNotificationManager.show("لم يتم تفعيل المقاييس الحيوية: تم إلغاء التحقق") }
                 )
             } else {
-                Toast.makeText(context, "تعذر فتح نافذة التحقق من المقاييس الحيوية", Toast.LENGTH_SHORT).show()
+                AppNotificationManager.show("تعذر فتح نافذة التحقق من المقاييس الحيوية")
             }
         } else {
             verifyCurrentLockThen {
@@ -298,7 +301,7 @@ fun AppLockSettingsScreen(
                     targetModeAfterCredentialSet?.let { lockManager.setLockMode(it) }
                     credentialToEdit = null
                     targetModeAfterCredentialSet = null
-                    Toast.makeText(context, "تم حفظ كلمة المرور بنجاح", Toast.LENGTH_SHORT).show()
+                    AppNotificationManager.show("تم حفظ كلمة المرور بنجاح")
                 }
             )
         }
@@ -314,7 +317,7 @@ fun AppLockSettingsScreen(
                     targetModeAfterCredentialSet?.let { lockManager.setLockMode(it) }
                     credentialToEdit = null
                     targetModeAfterCredentialSet = null
-                    Toast.makeText(context, "تم حفظ رقم PIN بنجاح", Toast.LENGTH_SHORT).show()
+                    AppNotificationManager.show("تم حفظ رقم PIN بنجاح")
                 }
             )
         }
@@ -330,7 +333,7 @@ fun AppLockSettingsScreen(
                     targetModeAfterCredentialSet?.let { lockManager.setLockMode(it) }
                     credentialToEdit = null
                     targetModeAfterCredentialSet = null
-                    Toast.makeText(context, "تم حفظ النمط بنجاح", Toast.LENGTH_SHORT).show()
+                    AppNotificationManager.show("تم حفظ النمط بنجاح")
                 }
             )
         }

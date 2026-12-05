@@ -7,9 +7,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
-import android.widget.Toast
 import androidx.camera.core.ImageProxy
 import androidx.core.content.FileProvider
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -151,7 +151,7 @@ object AppQrCodeHelper {
             }
             context.startActivity(Intent.createChooser(intent, chooserTitle))
         } catch (t: Throwable) {
-            Toast.makeText(context, "تعذر مشاركة صورة الباركود: ${t.localizedMessage}", Toast.LENGTH_SHORT).show()
+            AppNotificationManager.show("تعذر مشاركة صورة الباركود: ${t.localizedMessage}")
         }
     }
 

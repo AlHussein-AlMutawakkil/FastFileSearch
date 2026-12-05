@@ -1,7 +1,6 @@
 package com.example.fastfilesearch.ui.settings
 
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -65,6 +64,7 @@ import com.example.fastfilesearch.SearchUiState
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.model.Workspace
 import com.example.fastfilesearch.security.AppLockManager
+import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.AppPrimaryButton
 import com.example.fastfilesearch.ui.designsystem.AppSectionCard
 import com.example.fastfilesearch.ui.designsystem.AppSelectableRow
@@ -239,17 +239,16 @@ fun WorkspacesScreen(
                     val lockManager = AppLockManager.getInstance(context)
                     if (!licenseManager.canAddWorkspace(uiState.workspaces.size) && uiState.deletedWorkspaceIds.isEmpty()) {
                         val maxAllowed = licenseManager.getActivePayload()?.maxWorkspaces ?: 0
-                        Toast.makeText(
-                            context,
+                        AppNotificationManager.show(
                             "تم الوصول إلى الحد الأقصى للمجلدات المسموح بها في ترخيصك ($maxAllowed)",
-                            Toast.LENGTH_LONG
-                        ).show()
+                            longDuration = true
+                        )
                     } else {
                         lockManager.suppressNextLockOnce()
                         try {
                             folderPickerLauncher.launch(null)
                         } catch (e: Exception) {
-                            Toast.makeText(context, "تعذر فتح منتقي المجلدات: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                            AppNotificationManager.show("تعذر فتح منتقي المجلدات: ${e.localizedMessage}")
                         }
                     }
                 }
