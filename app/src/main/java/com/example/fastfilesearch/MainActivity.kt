@@ -261,6 +261,27 @@ class MainActivity : FragmentActivity() {
                                 onCheckDeletedWorkspaces = {
                                     viewModel.checkDeletedWorkspaces()
                                 },
+                                onRefreshDatabaseStorageUsage = {
+                                    viewModel.refreshDatabaseStorageUsage()
+                                },
+                                onExportDatabaseToUri = { uri, mode, password ->
+                                    viewModel.onExportDatabaseToUri(uri, mode, password)
+                                },
+                                onImportDatabaseFileSelected = { uri ->
+                                    viewModel.onImportDatabaseFileSelected(uri)
+                                },
+                                onSubmitImportPassword = { password ->
+                                    viewModel.onSubmitImportPassword(password)
+                                },
+                                onConfirmPreparedImport = {
+                                    viewModel.onConfirmPreparedImport()
+                                },
+                                onDismissDatabaseImportDialogs = {
+                                    viewModel.onDismissDatabaseImportDialogs()
+                                },
+                                onDeleteDatabase = {
+                                    viewModel.onDeleteDatabase()
+                                },
                                 lockManager = lockManager
                             )
                         }

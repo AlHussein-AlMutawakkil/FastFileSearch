@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,7 +88,11 @@ import com.example.fastfilesearch.desktop.ai.DesktopHybridLocalAiEngine
 import com.example.fastfilesearch.desktop.ai.DesktopLiteRtLmEngine
 import com.example.fastfilesearch.desktop.ai.DesktopLlamaCppEngine
 import com.example.fastfilesearch.desktop.ai.WindowsDesktopAiMemoryChecker
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseImportInspectResult
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseImportPreview
 import com.example.fastfilesearch.desktop.database.DesktopDatabaseInitProgress
+import com.example.fastfilesearch.desktop.database.DesktopDatabasePackageException
+import com.example.fastfilesearch.desktop.database.DesktopDatabasePackageMode
 import com.example.fastfilesearch.desktop.engine.DesktopFolderWatcher
 import com.example.fastfilesearch.desktop.engine.DesktopSearchEngine
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockManager
@@ -104,6 +109,7 @@ import com.example.fastfilesearch.desktop.ui.DesktopAboutScreen
 import com.example.fastfilesearch.desktop.ui.DesktopActivationScreen
 import com.example.fastfilesearch.desktop.ui.DesktopAiFileDialogs
 import com.example.fastfilesearch.desktop.ui.DesktopAiSettingsScreen
+import com.example.fastfilesearch.desktop.ui.DesktopDatabaseScreen
 import com.example.fastfilesearch.desktop.ui.DesktopDesignTokens
 import com.example.fastfilesearch.desktop.ui.DesktopHelpScreen
 import com.example.fastfilesearch.desktop.ui.DesktopLicenseScreen
@@ -124,7 +130,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Dimension
+import java.awt.Frame
 import java.awt.Window
+import java.io.File
+import java.util.Arrays
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
@@ -135,6 +144,7 @@ private enum class DesktopTab(val title: String, val icon: ImageVector) {
     WORKSPACES("المجلدات", Icons.Outlined.FolderOpen),
     AI("الذكاء الاصطناعي", Icons.Default.AutoAwesome),
     SETTINGS("الإعدادات", Icons.Outlined.Settings),
+    DATABASE("قاعدة البيانات", Icons.Outlined.Storage),
     HELP("المساعدة", Icons.AutoMirrored.Outlined.HelpOutline),
     LICENSING("الترخيص", Icons.Outlined.VerifiedUser),
     ABOUT("حول التطبيق", Icons.Outlined.Info)
@@ -507,11 +517,23 @@ private fun DesktopMainShell(
     var deletedWorkspaceIds by remember { mutableStateOf(searchEngine.getDeletedWorkspaceIds()) }
     var activeWorkspaceId by remember { mutableStateOf(searchEngine.getActiveWorkspaceId()) }
     var stats by remember { mutableStateOf(searchEngine.getIndexStats()) }
+    var totalStats by remember { mutableStateOf(searchEngine.getTotalIndexStats()) }
+    var dataUsageBreakdown by remember { mutableStateOf(searchEngine.getAppDataUsageBreakdown()) }
     var indexedFiles by remember { mutableStateOf(searchEngine.getAllIndexedFiles()) }
     var indexProgress by remember { mutableStateOf(IndexProgress()) }
     var indexingJob by remember { mutableStateOf<Job?>(null) }
     var workspaceBanner by remember { mutableStateOf<String?>(null) }
     var isPickingFolder by remember { mutableStateOf(false) }
+
+    var isDbTransferBusy by remember { mutableStateOf(false) }
+    var dbTransferProgress by remember { mutableStateOf<Float?>(null) }
+    var dbTransferStatus by remember { mutableStateOf<String?>(null) }
+    var dbTransferBanner by remember { mutableStateOf<String?>(null) }
+    var dbTransferIsError by remember { mutableStateOf(false) }
+    var pendingImportFile by remember { mutableStateOf<File?>(null) }
+    var pendingImportRequiresPassword by remember { mutableStateOf(false) }
+    var pendingImportPasswordError by remember { mutableStateOf<String?>(null) }
+    var pendingImportPreview by remember { mutableStateOf<DesktopDatabaseImportPreview?>(null) }
 
     var indexedTypeCounts by remember { mutableStateOf(searchEngine.getIndexedTypeCounts(activeWorkspaceId)) }
     var searchQuery by remember { mutableStateOf("") }
@@ -527,6 +549,8 @@ private fun DesktopMainShell(
         deletedWorkspaceIds = searchEngine.getDeletedWorkspaceIds()
         activeWorkspaceId = currentWs
         stats = searchEngine.getIndexStats()
+        totalStats = searchEngine.getTotalIndexStats()
+        dataUsageBreakdown = searchEngine.getAppDataUsageBreakdown()
         indexedFiles = searchEngine.getAllIndexedFiles()
         indexedTypeCounts = searchEngine.getIndexedTypeCounts(currentWs)
     }
@@ -1223,6 +1247,257 @@ private fun DesktopMainShell(
                             onToggleSearchHistory = onSearchHistoryEnabledChanged,
                             onClearSearchHistory = onClearSearchHistory,
                             onOpenAbout = { currentTab = DesktopTab.ABOUT }
+                        )
+                    }
+
+                    DesktopTab.DATABASE -> {
+                        DesktopDatabaseScreen(
+                            ownerFrame = ownerWindow as? Frame,
+                            dataUsageBreakdown = dataUsageBreakdown,
+                            workspacesCount = workspaces.size,
+                            totalFilesCount = totalStats.first,
+                            totalSegmentsCount = totalStats.second,
+                            isTransferBusy = isDbTransferBusy,
+                            transferProgress = dbTransferProgress,
+                            transferStatus = dbTransferStatus,
+                            statusBanner = dbTransferBanner,
+                            statusIsError = dbTransferIsError,
+                            pendingImportFileName = pendingImportFile?.name,
+                            pendingImportRequiresPassword = pendingImportRequiresPassword,
+                            pendingImportPasswordError = pendingImportPasswordError,
+                            pendingImportPreview = pendingImportPreview,
+                            onDismissStatusBanner = { dbTransferBanner = null },
+                            onRefreshStorageUsage = {
+                                scope.launch {
+                                    dataUsageBreakdown = withContext(Dispatchers.IO) {
+                                        searchEngine.getAppDataUsageBreakdown()
+                                    }
+                                }
+                            },
+                            onExportDatabase = { targetFile, mode, pwdChars ->
+                                if (isDbTransferBusy) {
+                                    pwdChars?.let { Arrays.fill(it, '\u0000') }
+                                    return@DesktopDatabaseScreen
+                                }
+                                scope.launch {
+                                    isDbTransferBusy = true
+                                    dbTransferProgress = 0.02f
+                                    dbTransferStatus = "جارٍ تجهيز التصدير المشفّر..."
+                                    dbTransferBanner = null
+                                    dbTransferIsError = false
+                                    try {
+                                        searchEngine.exportEncryptedDatabaseToFile(
+                                            targetFile = targetFile,
+                                            mode = mode,
+                                            password = pwdChars,
+                                            onProgress = { progress, status ->
+                                                dbTransferProgress = progress
+                                                dbTransferStatus = status
+                                            }
+                                        )
+                                        refreshMetadata()
+                                        dbTransferBanner = "تم تصدير قاعدة البيانات المشفّرة (${targetFile.name}) بنجاح."
+                                        dbTransferIsError = false
+                                    } catch (t: Throwable) {
+                                        dbTransferBanner = t.message ?: "فشل تصدير قاعدة البيانات."
+                                        dbTransferIsError = true
+                                    } finally {
+                                        pwdChars?.let { Arrays.fill(it, '\u0000') }
+                                        isDbTransferBusy = false
+                                        dbTransferProgress = null
+                                        dbTransferStatus = null
+                                        withContext(Dispatchers.IO) { searchEngine.cleanupTransferTempFiles() }
+                                    }
+                                }
+                            },
+                            onImportFileSelected = { selectedFile ->
+                                if (isDbTransferBusy) return@DesktopDatabaseScreen
+                                scope.launch {
+                                    isDbTransferBusy = true
+                                    dbTransferProgress = 0.02f
+                                    dbTransferStatus = "جارٍ فحص ملف النسخة الاحتياطية..."
+                                    dbTransferBanner = null
+                                    dbTransferIsError = false
+                                    pendingImportPasswordError = null
+                                    try {
+                                        when (val res = searchEngine.inspectEncryptedDatabaseImport(
+                                            sourceFile = selectedFile,
+                                            password = null,
+                                            onProgress = { progress, status ->
+                                                dbTransferProgress = progress
+                                                dbTransferStatus = status
+                                            }
+                                        )) {
+                                            is DesktopDatabaseImportInspectResult.PasswordRequired -> {
+                                                pendingImportFile = selectedFile
+                                                pendingImportRequiresPassword = true
+                                                pendingImportPasswordError = null
+                                            }
+                                            is DesktopDatabaseImportInspectResult.Ready -> {
+                                                pendingImportFile = null
+                                                pendingImportRequiresPassword = false
+                                                pendingImportPasswordError = null
+                                                pendingImportPreview = res.preview
+                                            }
+                                        }
+                                    } catch (t: Throwable) {
+                                        withContext(Dispatchers.IO) { searchEngine.cleanupTransferTempFiles() }
+                                        pendingImportFile = null
+                                        pendingImportRequiresPassword = false
+                                        pendingImportPreview = null
+                                        dbTransferBanner = t.message ?: "تعذّر قراءة ملف النسخة الاحتياطية."
+                                        dbTransferIsError = true
+                                    } finally {
+                                        isDbTransferBusy = false
+                                        dbTransferProgress = null
+                                        dbTransferStatus = null
+                                    }
+                                }
+                            },
+                            onSubmitImportPassword = { pwdChars ->
+                                val file = pendingImportFile
+                                if (file == null || isDbTransferBusy) {
+                                    Arrays.fill(pwdChars, '\u0000')
+                                    return@DesktopDatabaseScreen
+                                }
+                                scope.launch {
+                                    isDbTransferBusy = true
+                                    dbTransferProgress = 0.05f
+                                    dbTransferStatus = "جارٍ التحقق من كلمة السر وفك التشفير..."
+                                    pendingImportPasswordError = null
+                                    try {
+                                        when (val res = searchEngine.inspectEncryptedDatabaseImport(
+                                            sourceFile = file,
+                                            password = pwdChars,
+                                            onProgress = { progress, status ->
+                                                dbTransferProgress = progress
+                                                dbTransferStatus = status
+                                            }
+                                        )) {
+                                            is DesktopDatabaseImportInspectResult.Ready -> {
+                                                pendingImportFile = null
+                                                pendingImportRequiresPassword = false
+                                                pendingImportPasswordError = null
+                                                pendingImportPreview = res.preview
+                                            }
+                                            is DesktopDatabaseImportInspectResult.PasswordRequired -> {
+                                                pendingImportPasswordError = "يرجى إدخال كلمة سر صالحة."
+                                            }
+                                        }
+                                    } catch (pkgEx: DesktopDatabasePackageException) {
+                                        withContext(Dispatchers.IO) { searchEngine.cleanupTransferTempFiles() }
+                                        if (pkgEx.isWrongPassword) {
+                                            pendingImportPasswordError = pkgEx.message ?: "كلمة السر غير صحيحة."
+                                        } else {
+                                            pendingImportFile = null
+                                            pendingImportRequiresPassword = false
+                                            dbTransferBanner = pkgEx.message ?: "فشل قراءة ملف الاستيراد."
+                                            dbTransferIsError = true
+                                        }
+                                    } catch (t: Throwable) {
+                                        withContext(Dispatchers.IO) { searchEngine.cleanupTransferTempFiles() }
+                                        pendingImportFile = null
+                                        pendingImportRequiresPassword = false
+                                        dbTransferBanner = t.message ?: "فشل فك التشفير."
+                                        dbTransferIsError = true
+                                    } finally {
+                                        Arrays.fill(pwdChars, '\u0000')
+                                        isDbTransferBusy = false
+                                        dbTransferProgress = null
+                                        dbTransferStatus = null
+                                    }
+                                }
+                            },
+                            onConfirmPreparedImport = {
+                                val preview = pendingImportPreview ?: return@DesktopDatabaseScreen
+                                if (isDbTransferBusy) return@DesktopDatabaseScreen
+                                pendingImportPreview = null
+                                indexingJob?.cancel()
+                                searchEngine.cancelActiveSearch()
+                                aiCoordinator.onSearchContextInvalidated()
+                                scope.launch {
+                                    isDbTransferBusy = true
+                                    dbTransferProgress = 0.05f
+                                    dbTransferStatus = "جارٍ استبدال وتشفير قاعدة البيانات..."
+                                    dbTransferBanner = null
+                                    dbTransferIsError = false
+                                    try {
+                                        val outcome = searchEngine.applyPreparedDatabaseImport(
+                                            preview = preview,
+                                            onProgress = { progress, status ->
+                                                dbTransferProgress = progress
+                                                dbTransferStatus = status
+                                            }
+                                        )
+                                        searchQuery = ""
+                                        searchResponse = DesktopSearchResponse()
+                                        searchResults = emptyList()
+                                        unfilteredSearchTypeCounts = emptyMap()
+                                        refreshMetadata()
+                                        dbTransferBanner = "تم استيراد قاعدة البيانات بنجاح (${outcome.filesCount} ملف، ${outcome.segmentsCount} مقطع)."
+                                        dbTransferIsError = false
+                                    } catch (t: Throwable) {
+                                        dbTransferBanner = t.message ?: "فشل استيراد قاعدة البيانات."
+                                        dbTransferIsError = true
+                                    } finally {
+                                        withContext(Dispatchers.IO) {
+                                            searchEngine.cancelPreparedImport(preview)
+                                            searchEngine.cleanupTransferTempFiles()
+                                        }
+                                        refreshMetadata()
+                                        isDbTransferBusy = false
+                                        dbTransferProgress = null
+                                        dbTransferStatus = null
+                                    }
+                                }
+                            },
+                            onDismissImportDialogs = {
+                                val preview = pendingImportPreview
+                                pendingImportFile = null
+                                pendingImportRequiresPassword = false
+                                pendingImportPasswordError = null
+                                pendingImportPreview = null
+                                scope.launch(Dispatchers.IO) {
+                                    searchEngine.cancelPreparedImport(preview)
+                                    searchEngine.cleanupTransferTempFiles()
+                                }
+                            },
+                            onDeleteDatabase = {
+                                if (isDbTransferBusy) return@DesktopDatabaseScreen
+                                indexingJob?.cancel()
+                                searchEngine.cancelActiveSearch()
+                                aiCoordinator.onSearchContextInvalidated()
+                                scope.launch {
+                                    isDbTransferBusy = true
+                                    dbTransferProgress = 0.05f
+                                    dbTransferStatus = "جارٍ حذف قاعدة البيانات..."
+                                    dbTransferBanner = null
+                                    dbTransferIsError = false
+                                    try {
+                                        searchEngine.deleteDatabaseAndReset { progress, status ->
+                                            dbTransferProgress = progress
+                                            dbTransferStatus = status
+                                        }
+                                        dataUsageBreakdown = withContext(Dispatchers.IO) {
+                                            searchEngine.getAppDataUsageBreakdown()
+                                        }
+                                        searchQuery = ""
+                                        searchResponse = DesktopSearchResponse()
+                                        searchResults = emptyList()
+                                        unfilteredSearchTypeCounts = emptyMap()
+                                        refreshMetadata()
+                                        dbTransferBanner = "تم حذف قاعدة البيانات."
+                                        dbTransferIsError = false
+                                    } catch (t: Throwable) {
+                                        dbTransferBanner = t.message ?: "فشل حذف قاعدة البيانات."
+                                        dbTransferIsError = true
+                                    } finally {
+                                        isDbTransferBusy = false
+                                        dbTransferProgress = null
+                                        dbTransferStatus = null
+                                    }
+                                }
+                            }
                         )
                     }
 

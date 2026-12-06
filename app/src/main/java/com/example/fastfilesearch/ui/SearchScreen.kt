@@ -119,6 +119,7 @@ import com.example.fastfilesearch.model.RecordDetailData
 import com.example.fastfilesearch.model.SearchFilter
 import com.example.fastfilesearch.model.SearchMethod
 import com.example.fastfilesearch.model.SearchResult
+import com.example.fastfilesearch.database.DatabasePackageMode
 import com.example.fastfilesearch.model.SupportedFileTypeGroups
 import com.example.fastfilesearch.security.AppLockManager
 import com.example.fastfilesearch.ui.components.AiReportTabContent
@@ -163,6 +164,7 @@ import com.example.fastfilesearch.ui.selection.SelectedRowData
 import com.example.fastfilesearch.ui.selection.SelectionMode
 import com.example.fastfilesearch.ui.settings.AboutScreen
 import com.example.fastfilesearch.ui.settings.AiInstructionsScreen
+import com.example.fastfilesearch.ui.settings.DatabaseManagementScreen
 import com.example.fastfilesearch.ui.settings.DefaultSearchMethodScreen
 import com.example.fastfilesearch.ui.settings.LocalAiSettingsScreen
 import com.example.fastfilesearch.ui.settings.PermissionsScreen
@@ -182,6 +184,7 @@ import java.util.Locale
 enum class AppDestination {
     SEARCH,
     SETTINGS,
+    DATABASE,
     WORKSPACES,
     THEME_SETTINGS,
     DEFAULT_SEARCH_METHOD,
@@ -242,6 +245,13 @@ fun SearchScreen(
     onSaveAiInstructionPreset: (AiInstructionPreset, List<SearchResult>, String) -> Unit = { _, _, _ -> },
     onDeleteAiInstructionPreset: (String, List<SearchResult>, String) -> Unit = { _, _, _ -> },
     onCheckDeletedWorkspaces: () -> Unit = {},
+    onRefreshDatabaseStorageUsage: () -> Unit = {},
+    onExportDatabaseToUri: (Uri, DatabasePackageMode, CharArray?) -> Unit = { _, _, _ -> },
+    onImportDatabaseFileSelected: (Uri) -> Unit = {},
+    onSubmitImportPassword: (CharArray) -> Unit = {},
+    onConfirmPreparedImport: () -> Unit = {},
+    onDismissDatabaseImportDialogs: () -> Unit = {},
+    onDeleteDatabase: () -> Unit = {},
     lockManager: AppLockManager = AppLockManager.getInstance(LocalContext.current),
     licenseManager: LicenseManager = LicenseManager.getInstance(LocalContext.current),
     modifier: Modifier = Modifier
@@ -577,6 +587,7 @@ fun SearchScreen(
                         onToggleShowAllRows = onToggleShowAllRows,
                         onToggleVerticalCopyFormat = onToggleVerticalCopyFormat,
                         onToggleExpandFullCellText = onToggleExpandFullCellText,
+                        onNavigateToDatabase = { currentDestination = AppDestination.DATABASE },
                         onNavigateToWorkspaces = { currentDestination = AppDestination.WORKSPACES },
                         onToggleBackgroundSync = onToggleBackgroundSync,
                         onNavigateToDefaultSearchMethod = { currentDestination = AppDestination.DEFAULT_SEARCH_METHOD },
@@ -698,6 +709,22 @@ fun SearchScreen(
 
                 AppDestination.ABOUT -> {
                     AboutScreen(
+                        onBack = { currentDestination = AppDestination.SETTINGS }
+                    )
+                    return@CompositionLocalProvider
+                }
+
+                AppDestination.DATABASE -> {
+                    DatabaseManagementScreen(
+                        uiState = uiState,
+                        lockManager = lockManager,
+                        onRefreshStorageUsage = onRefreshDatabaseStorageUsage,
+                        onExportDatabaseToUri = onExportDatabaseToUri,
+                        onImportFileSelected = onImportDatabaseFileSelected,
+                        onSubmitImportPassword = onSubmitImportPassword,
+                        onConfirmPreparedImport = onConfirmPreparedImport,
+                        onDismissImportDialogs = onDismissDatabaseImportDialogs,
+                        onDeleteDatabase = onDeleteDatabase,
                         onBack = { currentDestination = AppDestination.SETTINGS }
                     )
                     return@CompositionLocalProvider

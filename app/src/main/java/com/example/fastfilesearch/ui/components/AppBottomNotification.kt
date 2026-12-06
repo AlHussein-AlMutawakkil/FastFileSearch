@@ -103,7 +103,7 @@ fun AppOneUiNotificationPill(
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Surface(
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(22.dp),
             color = AppNotificationManager.pillBackgroundColor,
             contentColor = AppNotificationManager.pillTextColor,
             shadowElevation = 2.dp,

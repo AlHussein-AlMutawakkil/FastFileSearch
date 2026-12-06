@@ -85,7 +85,7 @@ class DesktopDatabaseHelper(
     private var readConnection: Connection? = null
     private val activeSearchStmt = AtomicReference<PreparedStatement?>(null)
     private val searchGeneration = AtomicLong(0L)
-    private val databaseDek: ByteArray
+    private var databaseDek: ByteArray
 
     init {
         onProgress?.invoke(
@@ -95,6 +95,12 @@ class DesktopDatabaseHelper(
             )
         )
         dbFile.parentFile?.mkdirs()
+        val effectiveBaseDir = dbFile.parentFile ?: DesktopAppStorage.defaultAppDataDir()
+        DesktopDatabaseTransferCleaner.cleanupStartupArtifactsAndRecoverRollback(
+            dbFile = dbFile,
+            baseDir = effectiveBaseDir,
+            isHealthyEncryptedDb = { candidate -> canOpenEncryptedDbHealthy(candidate) }
+        )
         val hasExistingNonEmptyDb = dbFile.exists() && dbFile.isFile && dbFile.length() > 0L
         val isPlaintext = DesktopDatabaseMigration.isPlaintextSqliteDatabase(dbFile)
         if (hasExistingNonEmptyDb && !isPlaintext && !keyProvider.hasStoredKey()) {
@@ -200,79 +206,85 @@ class DesktopDatabaseHelper(
         return ArabicNormalizer.normalize(spaced)
     }
 
+    private fun createSchemaStatements(conn: Connection, st: Statement, migrateLegacy: Boolean) {
+        st.execute(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_WORKSPACES (
+                $COL_WS_ID TEXT PRIMARY KEY,
+                $COL_WS_NAME TEXT NOT NULL,
+                $COL_WS_PATH TEXT UNIQUE NOT NULL,
+                $COL_WS_ADDED_AT INTEGER NOT NULL
+            );
+            """.trimIndent()
+        )
+        st.execute(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_FILES (
+                $COL_FILE_URI TEXT PRIMARY KEY,
+                $COL_FILE_ID INTEGER NOT NULL DEFAULT 0,
+                $COL_FILE_WS_ID TEXT NOT NULL,
+                $COL_FILE_NAME TEXT NOT NULL,
+                $COL_FILE_TYPE TEXT NOT NULL DEFAULT '',
+                $COL_MIME_TYPE TEXT,
+                $COL_FILE_SIZE INTEGER NOT NULL,
+                $COL_LAST_MODIFIED INTEGER NOT NULL,
+                $COL_INDEXED_AT INTEGER NOT NULL
+            );
+            """.trimIndent()
+        )
+        if (migrateLegacy) {
+            migrateFilesColumnsIfNeeded(conn, st)
+        }
+
+        st.execute("CREATE INDEX IF NOT EXISTS idx_files_ws ON $TABLE_FILES ($COL_FILE_WS_ID);")
+        st.execute("CREATE INDEX IF NOT EXISTS idx_files_uri ON $TABLE_FILES ($COL_FILE_URI);")
+        st.execute("CREATE INDEX IF NOT EXISTS idx_files_id ON $TABLE_FILES ($COL_FILE_ID);")
+        st.execute("CREATE INDEX IF NOT EXISTS idx_files_type ON $TABLE_FILES ($COL_FILE_TYPE);")
+        st.execute("CREATE INDEX IF NOT EXISTS idx_files_ws_type ON $TABLE_FILES ($COL_FILE_WS_ID, $COL_FILE_TYPE, $COL_FILE_URI);")
+
+        st.execute(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_SEG_META (
+                $COL_SM_FILE_URI TEXT PRIMARY KEY,
+                $COL_SM_FILE_ID INTEGER NOT NULL,
+                $COL_SM_WS_ID TEXT NOT NULL,
+                $COL_SM_FILE_TYPE TEXT NOT NULL
+            );
+            """.trimIndent()
+        )
+        st.execute("CREATE INDEX IF NOT EXISTS idx_seg_meta_file_id ON $TABLE_SEG_META ($COL_SM_FILE_ID);")
+        st.execute("CREATE INDEX IF NOT EXISTS idx_seg_meta_ws ON $TABLE_SEG_META ($COL_SM_WS_ID);")
+        st.execute("CREATE INDEX IF NOT EXISTS idx_seg_meta_type ON $TABLE_SEG_META ($COL_SM_FILE_TYPE);")
+
+        st.execute(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_SHEET_HEADERS (
+                $COL_SH_FILE_URI TEXT NOT NULL,
+                $COL_SH_SHEET_NAME TEXT NOT NULL,
+                $COL_SH_HEADERS_TEXT TEXT,
+                PRIMARY KEY ($COL_SH_FILE_URI, $COL_SH_SHEET_NAME)
+            );
+            """.trimIndent()
+        )
+        st.execute(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS $TABLE_FTS USING fts5(
+                $FTS_COL_WS_ID UNINDEXED,
+                $FTS_COL_URI UNINDEXED,
+                $FTS_COL_NAME,
+                $FTS_COL_LOCATION UNINDEXED,
+                $FTS_COL_CONTENT UNINDEXED,
+                $FTS_COL_NORMALIZED,
+                tokenize = 'unicode61'
+            );
+            """.trimIndent()
+        )
+    }
+
     private fun ensureInitialized() {
         val conn = getWriteConnection()
         conn.createStatement().use { st ->
-            st.execute(
-                """
-                CREATE TABLE IF NOT EXISTS $TABLE_WORKSPACES (
-                    $COL_WS_ID TEXT PRIMARY KEY,
-                    $COL_WS_NAME TEXT NOT NULL,
-                    $COL_WS_PATH TEXT UNIQUE NOT NULL,
-                    $COL_WS_ADDED_AT INTEGER NOT NULL
-                );
-                """.trimIndent()
-            )
-            st.execute(
-                """
-                CREATE TABLE IF NOT EXISTS $TABLE_FILES (
-                    $COL_FILE_URI TEXT PRIMARY KEY,
-                    $COL_FILE_ID INTEGER NOT NULL DEFAULT 0,
-                    $COL_FILE_WS_ID TEXT NOT NULL,
-                    $COL_FILE_NAME TEXT NOT NULL,
-                    $COL_FILE_TYPE TEXT NOT NULL DEFAULT '',
-                    $COL_MIME_TYPE TEXT,
-                    $COL_FILE_SIZE INTEGER NOT NULL,
-                    $COL_LAST_MODIFIED INTEGER NOT NULL,
-                    $COL_INDEXED_AT INTEGER NOT NULL
-                );
-                """.trimIndent()
-            )
-            migrateFilesColumnsIfNeeded(conn, st)
-
-            st.execute("CREATE INDEX IF NOT EXISTS idx_files_ws ON $TABLE_FILES ($COL_FILE_WS_ID);")
-            st.execute("CREATE INDEX IF NOT EXISTS idx_files_uri ON $TABLE_FILES ($COL_FILE_URI);")
-            st.execute("CREATE INDEX IF NOT EXISTS idx_files_id ON $TABLE_FILES ($COL_FILE_ID);")
-            st.execute("CREATE INDEX IF NOT EXISTS idx_files_type ON $TABLE_FILES ($COL_FILE_TYPE);")
-            st.execute("CREATE INDEX IF NOT EXISTS idx_files_ws_type ON $TABLE_FILES ($COL_FILE_WS_ID, $COL_FILE_TYPE, $COL_FILE_URI);")
-
-            st.execute(
-                """
-                CREATE TABLE IF NOT EXISTS $TABLE_SEG_META (
-                    $COL_SM_FILE_URI TEXT PRIMARY KEY,
-                    $COL_SM_FILE_ID INTEGER NOT NULL,
-                    $COL_SM_WS_ID TEXT NOT NULL,
-                    $COL_SM_FILE_TYPE TEXT NOT NULL
-                );
-                """.trimIndent()
-            )
-            st.execute("CREATE INDEX IF NOT EXISTS idx_seg_meta_file_id ON $TABLE_SEG_META ($COL_SM_FILE_ID);")
-            st.execute("CREATE INDEX IF NOT EXISTS idx_seg_meta_ws ON $TABLE_SEG_META ($COL_SM_WS_ID);")
-            st.execute("CREATE INDEX IF NOT EXISTS idx_seg_meta_type ON $TABLE_SEG_META ($COL_SM_FILE_TYPE);")
-
-            st.execute(
-                """
-                CREATE TABLE IF NOT EXISTS $TABLE_SHEET_HEADERS (
-                    $COL_SH_FILE_URI TEXT NOT NULL,
-                    $COL_SH_SHEET_NAME TEXT NOT NULL,
-                    $COL_SH_HEADERS_TEXT TEXT,
-                    PRIMARY KEY ($COL_SH_FILE_URI, $COL_SH_SHEET_NAME)
-                );
-                """.trimIndent()
-            )
-            st.execute(
-                """
-                CREATE VIRTUAL TABLE IF NOT EXISTS $TABLE_FTS USING fts5(
-                    $FTS_COL_WS_ID UNINDEXED,
-                    $FTS_COL_URI UNINDEXED,
-                    $FTS_COL_NAME,
-                    $FTS_COL_LOCATION UNINDEXED,
-                    $FTS_COL_CONTENT UNINDEXED,
-                    $FTS_COL_NORMALIZED,
-                    tokenize = 'unicode61'
-                );
-                """.trimIndent()
-            )
+            createSchemaStatements(conn, st, migrateLegacy = true)
         }
     }
 
@@ -1366,6 +1378,137 @@ class DesktopDatabaseHelper(
             }
         }
         Pair(filesCount, segmentsCount)
+    }
+
+    fun getDatabaseFile(): File = dbFile
+
+    fun getKeyProvider(): DesktopDatabaseKeyProvider = keyProvider
+
+    fun checkpointWalAndFlush() = synchronized(writeLock) {
+        try {
+            getWriteConnection().createStatement().use { st ->
+                st.executeQuery("PRAGMA wal_checkpoint(TRUNCATE);").close()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun deleteDatabaseViaCleanRebuild(onProgress: ((Float, String) -> Unit)? = null) {
+        cancelActiveSearch()
+        val dbDir = dbFile.parentFile ?: DesktopAppStorage.defaultAppDataDir()
+        val tempEmptyDb = File(dbDir, "${dbFile.name}${DesktopDatabaseTransferCleaner.IMPORTING_TMP_SUFFIX}")
+        var dek: ByteArray? = null
+        try {
+            onProgress?.invoke(0.15f, "جارٍ تجهيز حذف قاعدة البيانات...")
+            DesktopDatabaseTransferCleaner.deleteSqliteSidecars(tempEmptyDb, deleteBaseFile = true)
+            Class.forName("org.sqlite.JDBC")
+            dek = keyProvider.getOrCreateDatabaseKey()
+            val encProps = DesktopDatabaseMigration.buildEncryptedConnectionProperties(dek)
+
+            onProgress?.invoke(0.45f, "جارٍ إنشاء قاعدة بيانات فارغة مشفّرة...")
+            DriverManager.getConnection("jdbc:sqlite:${tempEmptyDb.absolutePath}", encProps).use { conn ->
+                conn.autoCommit = true
+                conn.createStatement().use { st ->
+                    st.execute("PRAGMA temp_store=MEMORY;")
+                    st.execute("PRAGMA busy_timeout=5000;")
+                    st.execute("BEGIN IMMEDIATE;")
+                    try {
+                        createSchemaStatements(conn, st, migrateLegacy = false)
+                        st.execute("COMMIT;")
+                    } catch (t: Throwable) {
+                        try { st.execute("ROLLBACK;") } catch (_: Throwable) {}
+                        throw t
+                    }
+                }
+            }
+
+            onProgress?.invoke(0.75f, "جارٍ استبدال القاعدة وتحرير المساحة...")
+            replaceEncryptedDatabaseAtomically(tempEmptyDb)
+            onProgress?.invoke(0.96f, "جارٍ تحديث المساحة المستخدمة...")
+        } finally {
+            dek?.let { Arrays.fill(it, 0) }
+            DesktopDatabaseTransferCleaner.deleteSqliteSidecars(tempEmptyDb, deleteBaseFile = true)
+        }
+    }
+
+    fun clearAllAndCompact() {
+        cancelActiveSearch()
+        synchronized(writeLock) {
+            val conn = getWriteConnection()
+            conn.autoCommit = true
+            conn.createStatement().use { st ->
+                st.execute("BEGIN IMMEDIATE;")
+                try {
+                    st.execute("DELETE FROM $TABLE_FTS;")
+                    st.execute("DELETE FROM $TABLE_SEG_META;")
+                    st.execute("DELETE FROM $TABLE_SHEET_HEADERS;")
+                    st.execute("DELETE FROM $TABLE_FILES;")
+                    st.execute("DELETE FROM $TABLE_WORKSPACES;")
+                    st.execute("COMMIT;")
+                } catch (t: Throwable) {
+                    try {
+                        st.execute("ROLLBACK;")
+                    } catch (_: Throwable) {
+                    }
+                    throw t
+                }
+                st.executeQuery("PRAGMA wal_checkpoint(TRUNCATE);").close()
+                st.execute("VACUUM;")
+                st.executeQuery("PRAGMA wal_checkpoint(TRUNCATE);").close()
+            }
+        }
+    }
+
+    fun replaceEncryptedDatabaseAtomically(encryptedTempDb: File) {
+        cancelActiveSearch()
+        synchronized(writeLock) {
+            synchronized(readLock) {
+                DesktopDatabaseTransferCleaner.executeAtomicSwapWithRollback(
+                    dbFile = dbFile,
+                    encryptedTempDb = encryptedTempDb,
+                    closeLiveConnections = {
+                        try { readConnection?.close() } catch (_: Throwable) {}
+                        readConnection = null
+                        try { writeConnection?.close() } catch (_: Throwable) {}
+                        writeConnection = null
+                    },
+                    reopenAndVerify = {
+                        val freshDek = keyProvider.getOrCreateDatabaseKey()
+                        Arrays.fill(databaseDek, 0)
+                        databaseDek = freshDek
+                        ensureInitialized()
+                        val conn = getReadConnection()
+                        conn.createStatement().use { st ->
+                            st.executeQuery("SELECT COUNT(*) FROM $TABLE_WORKSPACES").use { rs -> rs.next() }
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    private fun canOpenEncryptedDbHealthy(candidate: File): Boolean {
+        if (!keyProvider.hasStoredKey() || DesktopDatabaseMigration.isPlaintextSqliteDatabase(candidate)) {
+            return false
+        }
+        var testDek: ByteArray? = null
+        return try {
+            Class.forName("org.sqlite.JDBC")
+            testDek = keyProvider.getOrCreateDatabaseKey()
+            val props = DesktopDatabaseMigration.buildEncryptedConnectionProperties(testDek)
+            DriverManager.getConnection("jdbc:sqlite:${candidate.absolutePath}", props).use { conn ->
+                conn.createStatement().use { st ->
+                    val qc = st.executeQuery("PRAGMA quick_check;").use { rs ->
+                        if (rs.next()) rs.getString(1).orEmpty() else ""
+                    }
+                    qc.equals("ok", ignoreCase = true)
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        } finally {
+            testDek?.let { Arrays.fill(it, 0) }
+        }
     }
 
     override fun close() {

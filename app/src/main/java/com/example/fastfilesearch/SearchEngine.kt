@@ -9,7 +9,15 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.example.fastfilesearch.ai.AiInstructionPreset
 import com.example.fastfilesearch.ai.AiInstructionPresetCodec
+import com.example.fastfilesearch.database.AppDataUsageBreakdown
+import com.example.fastfilesearch.database.AppDataUsageHelper
+import com.example.fastfilesearch.database.AppDatabaseTransferManager
+import com.example.fastfilesearch.database.DatabaseImportInspectResult
+import com.example.fastfilesearch.database.DatabaseImportOutcome
+import com.example.fastfilesearch.database.DatabaseImportPreview
 import com.example.fastfilesearch.database.DatabaseInitProgress
+import com.example.fastfilesearch.database.DatabasePackageMode
+import com.example.fastfilesearch.database.DatabaseTransferTempCleaner
 import com.example.fastfilesearch.database.SearchDatabaseHelper
 import com.example.fastfilesearch.model.FileSegment
 import com.example.fastfilesearch.model.IndexedFileRecord
@@ -268,6 +276,9 @@ class SearchEngine(
     }
 
     fun isWorkspaceSourceAvailable(workspace: Workspace): Boolean {
+        if (!DatabaseTransferTempCleaner.isUriLikelyAvailableOnAndroidScheme(workspace.uri)) {
+            return false
+        }
         return try {
             val uri = Uri.parse(workspace.uri)
             if (uri.scheme.equals("file", ignoreCase = true)) {
@@ -937,6 +948,120 @@ class SearchEngine(
     fun getIndexStats(workspaceId: String? = null): Pair<Int, Int> {
         val targetWsId = workspaceId ?: getActiveWorkspaceId()
         return dbHelper.getStats(targetWsId)
+    }
+
+    fun getTotalIndexStats(): Pair<Int, Int> {
+        return dbHelper.getStats(null)
+    }
+
+    fun getAppDataUsageBreakdown(): AppDataUsageBreakdown {
+        return AppDataUsageHelper.fromContext(context)
+    }
+
+    fun cleanupTransferTempCache() {
+        DatabaseTransferTempCleaner.cleanupTransferCache(context.applicationContext.cacheDir)
+    }
+
+    suspend fun exportEncryptedDatabaseToUri(
+        targetUri: Uri,
+        mode: DatabasePackageMode,
+        password: CharArray? = null,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ) = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            AppDatabaseTransferManager.exportToUri(
+                context = context,
+                dbHelper = dbHelper,
+                targetUri = targetUri,
+                mode = mode,
+                password = password,
+                deletedWorkspaceIds = getDeletedWorkspaceIds(),
+                activeWorkspaceId = getActiveWorkspaceId(),
+                onProgress = onProgress
+            )
+        }
+    }
+
+    suspend fun inspectEncryptedDatabaseImport(
+        sourceUri: Uri,
+        password: CharArray? = null,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): DatabaseImportInspectResult = withContext(Dispatchers.IO) {
+        AppDatabaseTransferManager.inspectImportFromUri(
+            context = context,
+            sourceUri = sourceUri,
+            password = password,
+            onProgress = onProgress
+        )
+    }
+
+    fun cancelPreparedImport(preview: DatabaseImportPreview?) {
+        AppDatabaseTransferManager.cancelPreparedImport(preview)
+    }
+
+    suspend fun applyPreparedDatabaseImport(
+        preview: DatabaseImportPreview,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): DatabaseImportOutcome = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val outcome = AppDatabaseTransferManager.applyPreparedImport(
+                context = context,
+                dbHelper = dbHelper,
+                preview = preview,
+                onProgress = onProgress
+            )
+            reconcileImportedWorkspaceState(
+                importedDeletedIds = outcome.deletedWorkspaceIds,
+                preferredActiveWorkspaceId = outcome.activeWorkspaceId
+            )
+            outcome
+        }
+    }
+
+    private fun reconcileImportedWorkspaceState(
+        importedDeletedIds: Set<String>,
+        preferredActiveWorkspaceId: String?
+    ): Set<String> {
+        val allWorkspaces = dbHelper.getAllWorkspaces()
+        val reconciledDeleted = HashSet<String>()
+        for (ws in allWorkspaces) {
+            val available = isWorkspaceSourceAvailable(ws)
+            if (!available || ws.id in importedDeletedIds) {
+                reconciledDeleted.add(ws.id)
+            }
+        }
+        if (reconciledDeleted.isEmpty()) {
+            prefs.edit().remove(KEY_DELETED_WORKSPACE_IDS).apply()
+        } else {
+            prefs.edit().putStringSet(KEY_DELETED_WORKSPACE_IDS, reconciledDeleted).apply()
+        }
+
+        val resolvedActive = if (!preferredActiveWorkspaceId.isNullOrBlank() &&
+            dbHelper.getWorkspace(preferredActiveWorkspaceId) != null
+        ) {
+            preferredActiveWorkspaceId
+        } else {
+            null
+        }
+        setActiveWorkspaceId(resolvedActive)
+        return reconciledDeleted
+    }
+
+    suspend fun deleteDatabaseAndReset(
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ) = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            onProgress(0.05f, "جارٍ مسح ارتباط المجلدات...")
+            prefs.edit()
+                .remove(KEY_FOLDER_URI)
+                .remove(KEY_FOLDER_NAME)
+                .remove(KEY_ACTIVE_WORKSPACE_ID)
+                .remove(KEY_DELETED_WORKSPACE_IDS)
+                .apply()
+            dbHelper.deleteDatabaseViaCleanRebuild(onProgress)
+            DatabaseTransferTempCleaner.cleanupTransferCache(context.applicationContext.cacheDir)
+            onProgress(1.0f, "تم حذف قاعدة البيانات.")
+        }
     }
 
     fun clearAll() {

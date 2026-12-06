@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import net.zetetic.database.sqlcipher.SQLiteDatabase as CipherSQLiteDatabase
 import java.io.Closeable
+import java.io.File
 import java.util.Arrays
 
 class SearchDatabaseHelper internal constructor(
@@ -137,7 +139,11 @@ class SearchDatabaseHelper internal constructor(
                 message = "جاري تهيئة محرك التشفير ومفتاح الأمان...",
                 fraction = 0.05f
             )
+            DatabaseTransferTempCleaner.cleanupTransferCache(appContext.cacheDir)
             AppDatabaseMigration.ensureNativeLoaded()
+            DatabaseTransferTempCleaner.cleanupStartupArtifactsAndRecoverRollback(dbFile) { candidate ->
+                canOpenEncryptedDbHealthy(candidate)
+            }
 
             val hasNonEmptyDb = dbFile.exists() && dbFile.isFile && dbFile.length() > 0L
             val isPlaintext = DatabaseMigrationFileSupport.isPlaintextSqliteDatabase(dbFile)
@@ -220,6 +226,67 @@ class SearchDatabaseHelper internal constructor(
     override fun close() {
         synchronized(this) {
             closeOpenHelperQuietly()
+        }
+    }
+
+    fun getDatabaseFile(): File = appContext.getDatabasePath(dbName)
+
+    @Synchronized
+    fun checkpointWalAndFlush() {
+        try {
+            openHelper?.writableDatabase?.query("PRAGMA wal_checkpoint(TRUNCATE);")?.use { it.moveToFirst() }
+        } catch (e: Exception) {
+            Log.w(TAG, "WAL checkpoint before export failed cleanly", e)
+        }
+    }
+
+    @Synchronized
+    fun replaceEncryptedDatabaseAtomically(encryptedTempDb: File) {
+        val dbFile = getDatabaseFile()
+        DatabaseTransferTempCleaner.executeAtomicSwapWithRollback(
+            dbFile = dbFile,
+            encryptedTempDb = encryptedTempDb,
+            closeLiveConnections = {
+                isUsingFts5 = null
+                closeOpenHelperQuietly()
+            },
+            reopenAndVerify = {
+                initializationError = null
+                initializeSafely()
+                val db = openHelper?.readableDatabase
+                    ?: throw AppDatabaseEncryptionException(initializationError ?: "فشل فتح قاعدة البيانات الجديدة.")
+                db.query("SELECT COUNT(*) FROM $TABLE_WORKSPACES").use { it.moveToFirst() }
+            }
+        )
+    }
+
+    private fun canOpenEncryptedDbHealthy(candidate: File): Boolean {
+        if (!keyProvider.hasStoredKey() || DatabaseMigrationFileSupport.isPlaintextSqliteDatabase(candidate)) {
+            return false
+        }
+        var dek: ByteArray? = null
+        var rawHexBytes: ByteArray? = null
+        var db: CipherSQLiteDatabase? = null
+        return try {
+            dek = keyProvider.getOrCreateDatabaseKey()
+            rawHexBytes = AppDatabaseKeyManager.formatSqlCipherRawHexKeyBytes(dek)
+            db = CipherSQLiteDatabase.openDatabase(
+                candidate.absolutePath,
+                rawHexBytes,
+                null,
+                CipherSQLiteDatabase.OPEN_READONLY,
+                null,
+                null
+            )
+            db.rawQuery("PRAGMA quick_check;", null).use { c ->
+                c.moveToFirst() && c.getString(0).equals("ok", ignoreCase = true)
+            }
+        } catch (_: Throwable) {
+            false
+        } finally {
+            try { db?.close() } catch (_: Throwable) {}
+            dek?.let { Arrays.fill(it, 0) }
+            rawHexBytes?.let { Arrays.fill(it, 0) }
         }
     }
 
@@ -1022,6 +1089,305 @@ class SearchDatabaseHelper internal constructor(
         }
 
         return enrichSearchResults(db, processedHits, rawQuery)
+    }
+
+    @Synchronized
+    fun deleteDatabaseViaCleanRebuild(onProgress: ((Float, String) -> Unit)? = null) {
+        val dbFile = getDatabaseFile()
+        val dbDir = dbFile.parentFile ?: appContext.getDatabasePath(dbName).parentFile
+        val tempEmptyDb = File(dbDir, "${dbFile.name}${DatabaseTransferTempCleaner.IMPORTING_TMP_SUFFIX}")
+        var dek: ByteArray? = null
+        var rawHexBytes: ByteArray? = null
+
+        try {
+            onProgress?.invoke(0.15f, "جارٍ تجهيز حذف قاعدة البيانات...")
+            DatabaseMigrationFileSupport.deleteSqliteSidecars(tempEmptyDb, deleteBaseFile = true)
+            AppDatabaseMigration.ensureNativeLoaded()
+            dek = keyProvider.getOrCreateDatabaseKey()
+            rawHexBytes = AppDatabaseKeyManager.formatSqlCipherRawHexKeyBytes(dek)
+
+            onProgress?.invoke(0.45f, "جارٍ إنشاء قاعدة بيانات فارغة مشفّرة...")
+            val emptyDb = CipherSQLiteDatabase.openOrCreateDatabase(
+                tempEmptyDb,
+                rawHexBytes,
+                null,
+                null,
+                null
+            )
+            try {
+                emptyDb.rawQuery("PRAGMA busy_timeout=5000;", null).use { it.moveToFirst() }
+                emptyDb.beginTransactionNonExclusive()
+                try {
+                    createTables(emptyDb)
+                    emptyDb.setTransactionSuccessful()
+                } finally {
+                    emptyDb.endTransaction()
+                }
+                emptyDb.version = DATABASE_VERSION
+            } finally {
+                emptyDb.close()
+            }
+
+            onProgress?.invoke(0.75f, "جارٍ استبدال القاعدة وتحرير المساحة...")
+            replaceEncryptedDatabaseAtomically(tempEmptyDb)
+            onProgress?.invoke(0.96f, "جارٍ تحديث المساحة المستخدمة...")
+        } finally {
+            dek?.let { Arrays.fill(it, 0) }
+            rawHexBytes?.let { Arrays.fill(it, 0) }
+            DatabaseMigrationFileSupport.deleteSqliteSidecars(tempEmptyDb, deleteBaseFile = true)
+        }
+    }
+
+    @Synchronized
+    fun clearAllAndCompact() {
+        clearAll()
+        try {
+            val db = writableDatabase
+            db.query("PRAGMA wal_checkpoint(TRUNCATE);").use { it.moveToFirst() }
+            db.execSQL("VACUUM;")
+            db.query("PRAGMA wal_checkpoint(TRUNCATE);").use { it.moveToFirst() }
+        } catch (e: Exception) {
+            Log.w(TAG, "WAL checkpoint/VACUUM after clearAll failed cleanly", e)
+        }
+    }
+
+    @Synchronized
+    fun exportPortableSnapshotToPlainFile(
+        targetPlainFile: File,
+        deletedWorkspaceIds: Set<String>,
+        activeWorkspaceId: String?,
+        onProgress: ((Float, String) -> Unit)? = null
+    ) {
+        ensureInitialized()
+        DatabaseMigrationFileSupport.deleteSqliteSidecars(targetPlainFile, deleteBaseFile = true)
+        checkpointWalAndFlush()
+
+        val srcDb = readableDatabase
+        val plainDb = CipherSQLiteDatabase.openOrCreateDatabase(
+            targetPlainFile,
+            ByteArray(0),
+            null,
+            null,
+            null
+        )
+        try {
+            plainDb.rawQuery("PRAGMA journal_mode=DELETE;", null).use { it.moveToFirst() }
+            plainDb.rawQuery("PRAGMA synchronous=OFF;", null).use { it.moveToFirst() }
+            plainDb.rawQuery("PRAGMA temp_store=MEMORY;", null).use { it.moveToFirst() }
+
+            plainDb.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS $TABLE_WORKSPACES (
+                    $COL_WS_ID TEXT PRIMARY KEY,
+                    $COL_WS_NAME TEXT NOT NULL,
+                    $COL_WS_URI TEXT UNIQUE NOT NULL,
+                    $COL_WS_ADDED_AT INTEGER NOT NULL
+                );
+                """.trimIndent()
+            )
+            plainDb.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS $TABLE_FILES (
+                    $COL_FILE_URI TEXT PRIMARY KEY,
+                    file_id INTEGER NOT NULL DEFAULT 0,
+                    $COL_FILE_WS_ID TEXT NOT NULL,
+                    $COL_FILE_NAME TEXT NOT NULL,
+                    file_type TEXT NOT NULL DEFAULT '',
+                    $COL_MIME_TYPE TEXT,
+                    $COL_FILE_SIZE INTEGER NOT NULL,
+                    $COL_LAST_MODIFIED INTEGER NOT NULL,
+                    $COL_INDEXED_AT INTEGER NOT NULL
+                );
+                """.trimIndent()
+            )
+            plainDb.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS $TABLE_SHEET_HEADERS (
+                    $COL_SH_FILE_URI TEXT NOT NULL,
+                    $COL_SH_SHEET_NAME TEXT NOT NULL,
+                    $COL_SH_HEADERS_TEXT TEXT,
+                    PRIMARY KEY ($COL_SH_FILE_URI, $COL_SH_SHEET_NAME)
+                );
+                """.trimIndent()
+            )
+            plainDb.execSQL(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS $TABLE_FTS USING fts5(
+                    $FTS_COL_WS_ID UNINDEXED,
+                    $FTS_COL_URI UNINDEXED,
+                    $FTS_COL_NAME,
+                    $FTS_COL_LOCATION UNINDEXED,
+                    $FTS_COL_CONTENT UNINDEXED,
+                    $FTS_COL_NORMALIZED,
+                    tokenize = 'unicode61'
+                );
+                """.trimIndent()
+            )
+            plainDb.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS export_metadata (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                """.trimIndent()
+            )
+
+            plainDb.beginTransaction()
+            try {
+                // 1. Copy workspaces
+                val wsStmt = plainDb.compileStatement(
+                    "INSERT INTO $TABLE_WORKSPACES ($COL_WS_ID, $COL_WS_NAME, $COL_WS_URI, $COL_WS_ADDED_AT) VALUES (?, ?, ?, ?)"
+                )
+                var wsCount = 0
+                try {
+                    srcDb.query(
+                        "SELECT $COL_WS_ID, $COL_WS_NAME, $COL_WS_URI, $COL_WS_ADDED_AT FROM $TABLE_WORKSPACES"
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            wsStmt.clearBindings()
+                            wsStmt.bindString(1, c.getString(0))
+                            wsStmt.bindString(2, c.getString(1))
+                            wsStmt.bindString(3, c.getString(2))
+                            wsStmt.bindLong(4, c.getLong(3))
+                            wsStmt.executeInsert()
+                            wsCount++
+                        }
+                    }
+                } finally {
+                    wsStmt.close()
+                }
+
+                // 2. Copy indexed_files
+                val filesStmt = plainDb.compileStatement(
+                    "INSERT INTO $TABLE_FILES ($COL_FILE_URI, $COL_FILE_WS_ID, $COL_FILE_NAME, $COL_MIME_TYPE, $COL_FILE_SIZE, $COL_LAST_MODIFIED, $COL_INDEXED_AT) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                )
+                var filesCount = 0
+                try {
+                    srcDb.query(
+                        "SELECT $COL_FILE_URI, $COL_FILE_WS_ID, $COL_FILE_NAME, $COL_MIME_TYPE, $COL_FILE_SIZE, $COL_LAST_MODIFIED, $COL_INDEXED_AT FROM $TABLE_FILES"
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            filesStmt.clearBindings()
+                            filesStmt.bindString(1, c.getString(0))
+                            filesStmt.bindString(2, c.getString(1))
+                            filesStmt.bindString(3, c.getString(2))
+                            if (c.isNull(3)) filesStmt.bindNull(4) else filesStmt.bindString(4, c.getString(3))
+                            filesStmt.bindLong(5, c.getLong(4))
+                            filesStmt.bindLong(6, c.getLong(5))
+                            filesStmt.bindLong(7, c.getLong(6))
+                            filesStmt.executeInsert()
+                            filesCount++
+                        }
+                    }
+                } finally {
+                    filesStmt.close()
+                }
+
+                // 3. Copy sheet_headers
+                val shStmt = plainDb.compileStatement(
+                    "INSERT INTO $TABLE_SHEET_HEADERS ($COL_SH_FILE_URI, $COL_SH_SHEET_NAME, $COL_SH_HEADERS_TEXT) VALUES (?, ?, ?)"
+                )
+                try {
+                    srcDb.query(
+                        "SELECT $COL_SH_FILE_URI, $COL_SH_SHEET_NAME, $COL_SH_HEADERS_TEXT FROM $TABLE_SHEET_HEADERS"
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            shStmt.clearBindings()
+                            shStmt.bindString(1, c.getString(0))
+                            shStmt.bindString(2, c.getString(1))
+                            if (c.isNull(2)) shStmt.bindNull(3) else shStmt.bindString(3, c.getString(2))
+                            shStmt.executeInsert()
+                        }
+                    }
+                } finally {
+                    shStmt.close()
+                }
+
+                // 4. Copy file_segments_fts in 2500-row batches by rowid
+                val totalFtsRows = srcDb.query("SELECT COUNT(*) FROM $TABLE_FTS").use { c ->
+                    if (c.moveToFirst()) c.getInt(0) else 0
+                }
+                val ftsStmt = plainDb.compileStatement(
+                    "INSERT INTO $TABLE_FTS (rowid, $FTS_COL_WS_ID, $FTS_COL_URI, $FTS_COL_NAME, $FTS_COL_LOCATION, $FTS_COL_CONTENT, $FTS_COL_NORMALIZED) VALUES (?, ?, ?, ?, ?, ?, ?)"
+                )
+                var copiedFts = 0
+                try {
+                    var lastRowId = 0L
+                    var hasLast = false
+                    while (true) {
+                        val batchSql = if (!hasLast) {
+                            "SELECT rowid, $FTS_COL_WS_ID, $FTS_COL_URI, $FTS_COL_NAME, $FTS_COL_LOCATION, $FTS_COL_CONTENT, $FTS_COL_NORMALIZED FROM $TABLE_FTS ORDER BY rowid ASC LIMIT 2500"
+                        } else {
+                            "SELECT rowid, $FTS_COL_WS_ID, $FTS_COL_URI, $FTS_COL_NAME, $FTS_COL_LOCATION, $FTS_COL_CONTENT, $FTS_COL_NORMALIZED FROM $TABLE_FTS WHERE rowid > ? ORDER BY rowid ASC LIMIT 2500"
+                        }
+                        val args: Array<Any> = if (!hasLast) emptyArray() else arrayOf(lastRowId)
+                        var rowsInBatch = 0
+                        srcDb.query(batchSql, args).use { c ->
+                            while (c.moveToNext()) {
+                                val rowId = c.getLong(0)
+                                ftsStmt.clearBindings()
+                                ftsStmt.bindLong(1, rowId)
+                                ftsStmt.bindString(2, c.getString(1).orEmpty())
+                                ftsStmt.bindString(3, c.getString(2).orEmpty())
+                                ftsStmt.bindString(4, c.getString(3).orEmpty())
+                                ftsStmt.bindString(5, c.getString(4).orEmpty())
+                                ftsStmt.bindString(6, c.getString(5).orEmpty())
+                                ftsStmt.bindString(7, c.getString(6).orEmpty())
+                                ftsStmt.executeInsert()
+                                lastRowId = rowId
+                                hasLast = true
+                                rowsInBatch++
+                                copiedFts++
+                            }
+                        }
+                        if (rowsInBatch == 0) break
+                        if (totalFtsRows > 0 && (copiedFts % 2500 == 0 || copiedFts >= totalFtsRows)) {
+                            val ratio = (copiedFts.toFloat() / totalFtsRows.toFloat()).coerceIn(0f, 1f)
+                            onProgress?.invoke(0.06f + 0.12f * ratio, "جاري تجهيز قاعدة البيانات للتصدير...")
+                            Thread.yield()
+                        }
+                    }
+                } finally {
+                    ftsStmt.close()
+                }
+
+                // 5. Write export_metadata
+                val metaStmt = plainDb.compileStatement(
+                    "INSERT OR REPLACE INTO export_metadata (key, value) VALUES (?, ?)"
+                )
+                try {
+                    val meta = linkedMapOf(
+                        "format_version" to "1",
+                        "source_platform" to "android",
+                        "exported_at" to System.currentTimeMillis().toString(),
+                        "workspaces_count" to wsCount.toString(),
+                        "files_count" to filesCount.toString(),
+                        "segments_count" to totalFtsRows.toString(),
+                        "deleted_workspace_ids" to deletedWorkspaceIds.joinToString(","),
+                        "active_workspace_id" to activeWorkspaceId.orEmpty()
+                    )
+                    for ((k, v) in meta) {
+                        metaStmt.clearBindings()
+                        metaStmt.bindString(1, k)
+                        metaStmt.bindString(2, v)
+                        metaStmt.executeInsert()
+                    }
+                } finally {
+                    metaStmt.close()
+                }
+
+                plainDb.setTransactionSuccessful()
+            } finally {
+                plainDb.endTransaction()
+            }
+        } finally {
+            try { plainDb.close() } catch (_: Throwable) {}
+        }
+
+        if (!DatabaseMigrationFileSupport.isPlaintextSqliteDatabase(targetPlainFile)) {
+            throw DatabasePackageException("فشل إنشاء نسخة التصدير الموحّدة المؤقتة.")
+        }
+        DatabaseMigrationFileSupport.deleteSqliteSidecars(targetPlainFile, deleteBaseFile = false)
     }
 
     /**

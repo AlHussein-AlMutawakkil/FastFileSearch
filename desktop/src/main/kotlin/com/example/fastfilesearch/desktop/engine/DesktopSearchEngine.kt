@@ -1,9 +1,17 @@
 package com.example.fastfilesearch.desktop.engine
 
+import com.example.fastfilesearch.desktop.database.DesktopAppDataUsageBreakdown
+import com.example.fastfilesearch.desktop.database.DesktopDataUsageHelper
 import com.example.fastfilesearch.desktop.database.DesktopDatabaseHelper
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseImportInspectResult
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseImportOutcome
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseImportPreview
 import com.example.fastfilesearch.desktop.database.DesktopDatabaseInitProgress
 import com.example.fastfilesearch.desktop.database.DesktopDatabaseKeyManager
 import com.example.fastfilesearch.desktop.database.DesktopDatabaseKeyProvider
+import com.example.fastfilesearch.desktop.database.DesktopDatabasePackageMode
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseTransferCleaner
+import com.example.fastfilesearch.desktop.database.DesktopDatabaseTransferManager
 import com.example.fastfilesearch.desktop.model.DesktopSearchResponse
 import com.example.fastfilesearch.desktop.model.FileSegment
 import com.example.fastfilesearch.desktop.model.IndexProgress
@@ -154,8 +162,15 @@ class DesktopSearchEngine(
     }
 
     fun isFolderPresentOnDisk(workspace: Workspace): Boolean {
+        val cleanPath = workspace.path.trim()
+        if (cleanPath.isEmpty() ||
+            cleanPath.startsWith("content://", ignoreCase = true) ||
+            cleanPath.startsWith("file://", ignoreCase = true)
+        ) {
+            return false
+        }
         return try {
-            val dir = File(workspace.path)
+            val dir = File(cleanPath)
             dir.exists() && dir.isDirectory
         } catch (_: Throwable) {
             false
@@ -343,6 +358,127 @@ class DesktopSearchEngine(
 
     fun getIndexStats(workspaceId: String? = getActiveWorkspaceId()): Pair<Int, Int> {
         return dbHelper.getStats(workspaceId)
+    }
+
+    fun getTotalIndexStats(): Pair<Int, Int> {
+        return dbHelper.getStats(null)
+    }
+
+    fun getAppDataUsageBreakdown(): DesktopAppDataUsageBreakdown {
+        return DesktopDataUsageHelper.computeBreakdown(baseDir)
+    }
+
+    fun cleanupTransferTempFiles() {
+        DesktopDatabaseTransferCleaner.cleanupTransferTempFiles(baseDir)
+    }
+
+    suspend fun deleteDatabaseAndReset(
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ) = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            onProgress(0.05f, "جارٍ مسح ارتباط المجلدات...")
+            synchronized(prefsLock) {
+                val props = DesktopAppStorage.loadProperties(settingsFile)
+                props.remove(KEY_ACTIVE_WORKSPACE_ID)
+                props.remove(KEY_DELETED_WORKSPACE_IDS)
+                DesktopAppStorage.saveProperties(settingsFile, props)
+            }
+            dbHelper.deleteDatabaseViaCleanRebuild(onProgress)
+            DesktopDatabaseTransferCleaner.cleanupTransferTempFiles(baseDir)
+            onProgress(1.0f, "تم حذف قاعدة البيانات.")
+        }
+    }
+
+    suspend fun exportEncryptedDatabaseToFile(
+        targetFile: File,
+        mode: DesktopDatabasePackageMode,
+        password: CharArray? = null,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ) = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            DesktopDatabaseTransferManager.exportToFile(
+                baseDir = baseDir,
+                dbHelper = dbHelper,
+                keyProvider = dbHelper.getKeyProvider(),
+                targetFile = targetFile,
+                mode = mode,
+                password = password,
+                deletedWorkspaceIds = getDeletedWorkspaceIds(),
+                activeWorkspaceId = getActiveWorkspaceId(),
+                onProgress = onProgress
+            )
+        }
+    }
+
+    suspend fun inspectEncryptedDatabaseImport(
+        sourceFile: File,
+        password: CharArray? = null,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): DesktopDatabaseImportInspectResult = withContext(Dispatchers.IO) {
+        DesktopDatabaseTransferManager.inspectImportFile(
+            baseDir = baseDir,
+            sourceFile = sourceFile,
+            password = password,
+            onProgress = onProgress
+        )
+    }
+
+    fun cancelPreparedImport(preview: DesktopDatabaseImportPreview?) {
+        DesktopDatabaseTransferManager.cancelPreparedImport(baseDir, preview)
+    }
+
+    suspend fun applyPreparedDatabaseImport(
+        preview: DesktopDatabaseImportPreview,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): DesktopDatabaseImportOutcome = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            val outcome = DesktopDatabaseTransferManager.applyPreparedImport(
+                baseDir = baseDir,
+                dbHelper = dbHelper,
+                keyProvider = dbHelper.getKeyProvider(),
+                preview = preview,
+                onProgress = onProgress
+            )
+            reconcileImportedWorkspaceState(
+                importedDeletedIds = outcome.deletedWorkspaceIds,
+                preferredActiveWorkspaceId = outcome.activeWorkspaceId
+            )
+            outcome
+        }
+    }
+
+    private fun reconcileImportedWorkspaceState(
+        importedDeletedIds: Set<String>,
+        preferredActiveWorkspaceId: String?
+    ): Set<String> = synchronized(prefsLock) {
+        val allWorkspaces = dbHelper.getAllWorkspaces()
+        val reconciledDeleted = mutableSetOf<String>()
+        for (ws in allWorkspaces) {
+            val present = isFolderPresentOnDisk(ws)
+            if (!present || ws.id in importedDeletedIds) {
+                reconciledDeleted.add(ws.id)
+            }
+        }
+        val props = DesktopAppStorage.loadProperties(settingsFile)
+        if (reconciledDeleted.isEmpty()) {
+            props.remove(KEY_DELETED_WORKSPACE_IDS)
+        } else {
+            props.setProperty(KEY_DELETED_WORKSPACE_IDS, reconciledDeleted.joinToString(","))
+        }
+        val resolvedActive = if (!preferredActiveWorkspaceId.isNullOrBlank() &&
+            dbHelper.getWorkspace(preferredActiveWorkspaceId) != null
+        ) {
+            preferredActiveWorkspaceId
+        } else {
+            null
+        }
+        if (resolvedActive == null) {
+            props.remove(KEY_ACTIVE_WORKSPACE_ID)
+        } else {
+            props.setProperty(KEY_ACTIVE_WORKSPACE_ID, resolvedActive)
+        }
+        DesktopAppStorage.saveProperties(settingsFile, props)
+        reconciledDeleted
     }
 
     fun getAllIndexedFiles(workspaceId: String? = getActiveWorkspaceId()): List<IndexedFileRecord> {

@@ -14,7 +14,13 @@ import com.example.fastfilesearch.ai.LiteRtLmLocalAiEngine
 import com.example.fastfilesearch.ai.LlamaCppLocalAiEngine
 import com.example.fastfilesearch.ai.LocalAiModelManager
 import com.example.fastfilesearch.ai.SearchResultsTab
+import com.example.fastfilesearch.database.AppDataUsageBreakdown
+import com.example.fastfilesearch.database.DatabaseImportInspectResult
+import com.example.fastfilesearch.database.DatabaseImportPreview
 import com.example.fastfilesearch.database.DatabaseInitProgress
+import com.example.fastfilesearch.database.DatabasePackageException
+import com.example.fastfilesearch.database.DatabasePackageMode
+import java.util.Arrays
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.model.IndexedFileRecord
 import com.example.fastfilesearch.model.SearchFilter
@@ -72,7 +78,17 @@ data class SearchUiState(
     val aiReport: AiReportUiState = AiReportUiState(),
     val isDatabaseInitializing: Boolean = true,
     val databaseInitProgress: DatabaseInitProgress = DatabaseInitProgress("جاري تجهيز قاعدة البيانات..."),
-    val databaseError: String? = null
+    val databaseError: String? = null,
+    val dataUsageBreakdown: AppDataUsageBreakdown = AppDataUsageBreakdown(0L, 0L, 0L),
+    val totalFilesCount: Int = 0,
+    val totalSegmentsCount: Int = 0,
+    val isDatabaseTransferBusy: Boolean = false,
+    val databaseTransferProgress: Float? = null,
+    val databaseTransferStatus: String? = null,
+    val pendingImportUri: Uri? = null,
+    val pendingImportRequiresPassword: Boolean = false,
+    val pendingImportPasswordError: String? = null,
+    val pendingImportPreview: DatabaseImportPreview? = null
 )
 
 @OptIn(FlowPreview::class)
@@ -103,6 +119,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     private val searchQueryFlow = MutableStateFlow("")
     private var searchJob: Job? = null
+    private var syncJob: Job? = null
 
     init {
         // Apply saved lightweight preferences immediately on frame 1 (e.g. theme) without touching DB on Main thread
@@ -278,6 +295,8 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private fun refreshStatsAndFiles() {
         viewModelScope.launch(Dispatchers.IO) {
             val stats = searchEngine.getIndexStats()
+            val totalStats = searchEngine.getTotalIndexStats()
+            val usage = searchEngine.getAppDataUsageBreakdown()
             val allFiles = searchEngine.getAllIndexedFiles()
             val currentWorkspaces = searchEngine.getAllWorkspaces()
             val activeWs = searchEngine.getActiveWorkspace()
@@ -293,6 +312,9 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     folderName = displayName,
                     filesCount = stats.first,
                     segmentsCount = stats.second,
+                    totalFilesCount = totalStats.first,
+                    totalSegmentsCount = totalStats.second,
+                    dataUsageBreakdown = usage,
                     indexedFiles = allFiles
                 )
             }
@@ -339,7 +361,8 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         val newWs = searchEngine.addWorkspace(uri, displayName)
         refreshStatsAndFiles()
 
-        viewModelScope.launch {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             try {
                 val summary = searchEngine.syncWorkspaceIncremental(newWs, checkRestoredSources = true) { progress ->
                     _uiState.update { it.copy(indexProgress = progress) }
@@ -469,7 +492,8 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private fun syncIncremental(isStartup: Boolean) {
         if (_uiState.value.indexProgress.isIndexing) return
 
-        viewModelScope.launch {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             try {
                 val updatedDeleted = withContext(Dispatchers.IO) {
                     searchEngine.checkAndMarkDeletedWorkspaces(includeRestored = true)
@@ -477,9 +501,15 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(deletedWorkspaceIds = updatedDeleted) }
                 val activeWs = withContext(Dispatchers.IO) { searchEngine.getActiveWorkspace() }
                 if (activeWs != null && activeWs.id in updatedDeleted) {
+                    if (!isStartup) {
+                        _uiState.update { it.copy(userMessage = "لا يمكن المزامنة: المجلد المحدد غير متاح أو يفتقر لإذن الوصول.") }
+                    }
                     return@launch
                 }
                 if (activeWs == null && searchEngine.getAllWorkspaces().all { it.id in updatedDeleted }) {
+                    if (!isStartup && _uiState.value.workspaces.isNotEmpty()) {
+                        _uiState.update { it.copy(userMessage = "لا توجد مجلدات متاحة للمزامنة على هذا الجهاز حالياً.") }
+                    }
                     return@launch
                 }
                 val summary = if (activeWs != null) {
@@ -969,6 +999,359 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onTrimMemory(level: Int) {
         aiCoordinator.onTrimMemory(level)
+    }
+
+    fun refreshDatabaseStorageUsage() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val usage = searchEngine.getAppDataUsageBreakdown()
+            _uiState.update { it.copy(dataUsageBreakdown = usage) }
+        }
+    }
+
+    fun onExportDatabaseToUri(
+        targetUri: Uri,
+        mode: DatabasePackageMode,
+        password: CharArray?
+    ) {
+        if (_uiState.value.isDatabaseTransferBusy) {
+            password?.let { Arrays.fill(it, '\u0000') }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDatabaseTransferBusy = true,
+                    databaseTransferProgress = 0.02f,
+                    databaseTransferStatus = "جارٍ تجهيز التصدير المشفّر..."
+                )
+            }
+            try {
+                searchEngine.exportEncryptedDatabaseToUri(
+                    targetUri = targetUri,
+                    mode = mode,
+                    password = password,
+                    onProgress = { progress, status ->
+                        _uiState.update {
+                            it.copy(
+                                databaseTransferProgress = progress,
+                                databaseTransferStatus = status
+                            )
+                        }
+                    }
+                )
+                refreshStatsAndFiles()
+                _uiState.update {
+                    it.copy(
+                        isDatabaseTransferBusy = false,
+                        databaseTransferProgress = null,
+                        databaseTransferStatus = null,
+                        userMessage = "تم تصدير قاعدة البيانات المشفّرة (.${mode.extension}) بنجاح."
+                    )
+                }
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isDatabaseTransferBusy = false,
+                        databaseTransferProgress = null,
+                        databaseTransferStatus = null,
+                        userMessage = t.localizedMessage ?: "فشل تصدير قاعدة البيانات."
+                    )
+                }
+            } finally {
+                password?.let { Arrays.fill(it, '\u0000') }
+                withContext(Dispatchers.IO) { searchEngine.cleanupTransferTempCache() }
+            }
+        }
+    }
+
+    fun onImportDatabaseFileSelected(sourceUri: Uri) {
+        if (_uiState.value.isDatabaseTransferBusy) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDatabaseTransferBusy = true,
+                    databaseTransferProgress = 0.02f,
+                    databaseTransferStatus = "جارٍ فحص ملف النسخة الاحتياطية...",
+                    pendingImportPasswordError = null
+                )
+            }
+            try {
+                when (val inspect = searchEngine.inspectEncryptedDatabaseImport(
+                    sourceUri = sourceUri,
+                    password = null,
+                    onProgress = { progress, status ->
+                        _uiState.update {
+                            it.copy(
+                                databaseTransferProgress = progress,
+                                databaseTransferStatus = status
+                            )
+                        }
+                    }
+                )) {
+                    is DatabaseImportInspectResult.PasswordRequired -> {
+                        _uiState.update {
+                            it.copy(
+                                isDatabaseTransferBusy = false,
+                                databaseTransferProgress = null,
+                                databaseTransferStatus = null,
+                                pendingImportUri = sourceUri,
+                                pendingImportRequiresPassword = true,
+                                pendingImportPasswordError = null
+                            )
+                        }
+                    }
+                    is DatabaseImportInspectResult.Ready -> {
+                        _uiState.update {
+                            it.copy(
+                                isDatabaseTransferBusy = false,
+                                databaseTransferProgress = null,
+                                databaseTransferStatus = null,
+                                pendingImportUri = null,
+                                pendingImportRequiresPassword = false,
+                                pendingImportPasswordError = null,
+                                pendingImportPreview = inspect.preview
+                            )
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                withContext(Dispatchers.IO) { searchEngine.cleanupTransferTempCache() }
+                _uiState.update {
+                    it.copy(
+                        isDatabaseTransferBusy = false,
+                        databaseTransferProgress = null,
+                        databaseTransferStatus = null,
+                        pendingImportUri = null,
+                        pendingImportRequiresPassword = false,
+                        pendingImportPasswordError = null,
+                        pendingImportPreview = null,
+                        userMessage = t.localizedMessage ?: "تعذّر قراءة ملف الاستيراد."
+                    )
+                }
+            }
+        }
+    }
+
+    fun onSubmitImportPassword(password: CharArray) {
+        val uri = _uiState.value.pendingImportUri
+        if (uri == null || _uiState.value.isDatabaseTransferBusy) {
+            Arrays.fill(password, '\u0000')
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDatabaseTransferBusy = true,
+                    databaseTransferProgress = 0.05f,
+                    databaseTransferStatus = "جارٍ التحقق من كلمة السر وفك التشفير...",
+                    pendingImportPasswordError = null
+                )
+            }
+            try {
+                val inspect = searchEngine.inspectEncryptedDatabaseImport(
+                    sourceUri = uri,
+                    password = password,
+                    onProgress = { progress, status ->
+                        _uiState.update {
+                            it.copy(
+                                databaseTransferProgress = progress,
+                                databaseTransferStatus = status
+                            )
+                        }
+                    }
+                )
+                when (inspect) {
+                    is DatabaseImportInspectResult.Ready -> {
+                        _uiState.update {
+                            it.copy(
+                                isDatabaseTransferBusy = false,
+                                databaseTransferProgress = null,
+                                databaseTransferStatus = null,
+                                pendingImportUri = null,
+                                pendingImportRequiresPassword = false,
+                                pendingImportPasswordError = null,
+                                pendingImportPreview = inspect.preview
+                            )
+                        }
+                    }
+                    is DatabaseImportInspectResult.PasswordRequired -> {
+                        _uiState.update {
+                            it.copy(
+                                isDatabaseTransferBusy = false,
+                                databaseTransferProgress = null,
+                                databaseTransferStatus = null,
+                                pendingImportPasswordError = "يرجى إدخال كلمة سر صالحة."
+                            )
+                        }
+                    }
+                }
+            } catch (pkgEx: DatabasePackageException) {
+                withContext(Dispatchers.IO) { searchEngine.cleanupTransferTempCache() }
+                if (pkgEx.isWrongPassword) {
+                    _uiState.update {
+                        it.copy(
+                            isDatabaseTransferBusy = false,
+                            databaseTransferProgress = null,
+                            databaseTransferStatus = null,
+                            pendingImportPasswordError = pkgEx.message ?: "كلمة السر غير صحيحة."
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isDatabaseTransferBusy = false,
+                            databaseTransferProgress = null,
+                            databaseTransferStatus = null,
+                            pendingImportUri = null,
+                            pendingImportRequiresPassword = false,
+                            pendingImportPasswordError = null,
+                            userMessage = pkgEx.message ?: "فشل استيراد الملف."
+                        )
+                    }
+                }
+            } catch (t: Throwable) {
+                withContext(Dispatchers.IO) { searchEngine.cleanupTransferTempCache() }
+                _uiState.update {
+                    it.copy(
+                        isDatabaseTransferBusy = false,
+                        databaseTransferProgress = null,
+                        databaseTransferStatus = null,
+                        pendingImportUri = null,
+                        pendingImportRequiresPassword = false,
+                        pendingImportPasswordError = null,
+                        userMessage = t.localizedMessage ?: "فشل فك التشفير."
+                    )
+                }
+            } finally {
+                Arrays.fill(password, '\u0000')
+            }
+        }
+    }
+
+    fun onConfirmPreparedImport() {
+        val preview = _uiState.value.pendingImportPreview ?: return
+        if (_uiState.value.isDatabaseTransferBusy) return
+        searchJob?.cancel()
+        syncJob?.cancel()
+        aiCoordinator.onSearchContextInvalidated()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    pendingImportPreview = null,
+                    isDatabaseTransferBusy = true,
+                    databaseTransferProgress = 0.05f,
+                    databaseTransferStatus = "جارٍ استبدال وتشفير قاعدة البيانات...",
+                    selectionState = it.selectionState.clear()
+                )
+            }
+            try {
+                val outcome = searchEngine.applyPreparedDatabaseImport(
+                    preview = preview,
+                    onProgress = { progress, status ->
+                        _uiState.update {
+                            it.copy(
+                                databaseTransferProgress = progress,
+                                databaseTransferStatus = status
+                            )
+                        }
+                    }
+                )
+                withContext(Dispatchers.IO) { loadInitialEngineState() }
+                _uiState.update {
+                    it.copy(
+                        searchQuery = "",
+                        searchResults = emptyList(),
+                        isSearching = false,
+                        isDatabaseTransferBusy = false,
+                        databaseTransferProgress = null,
+                        databaseTransferStatus = null,
+                        userMessage = "تم استيراد قاعدة البيانات بنجاح (${outcome.filesCount} ملف، ${outcome.segmentsCount} مقطع)."
+                    )
+                }
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isDatabaseTransferBusy = false,
+                        databaseTransferProgress = null,
+                        databaseTransferStatus = null,
+                        userMessage = t.localizedMessage ?: "فشل استيراد قاعدة البيانات."
+                    )
+                }
+            } finally {
+                withContext(Dispatchers.IO) {
+                    searchEngine.cancelPreparedImport(preview)
+                    searchEngine.cleanupTransferTempCache()
+                }
+                refreshStatsAndFiles()
+            }
+        }
+    }
+
+    fun onDismissDatabaseImportDialogs() {
+        val preview = _uiState.value.pendingImportPreview
+        _uiState.update {
+            it.copy(
+                pendingImportUri = null,
+                pendingImportRequiresPassword = false,
+                pendingImportPasswordError = null,
+                pendingImportPreview = null
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            searchEngine.cancelPreparedImport(preview)
+            searchEngine.cleanupTransferTempCache()
+        }
+    }
+
+    fun onDeleteDatabase() {
+        if (_uiState.value.isDatabaseTransferBusy) return
+        searchJob?.cancel()
+        syncJob?.cancel()
+        aiCoordinator.onSearchContextInvalidated()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDatabaseTransferBusy = true,
+                    databaseTransferProgress = 0.05f,
+                    databaseTransferStatus = "جارٍ حذف قاعدة البيانات...",
+                    selectionState = it.selectionState.clear()
+                )
+            }
+            try {
+                searchEngine.deleteDatabaseAndReset { progress, status ->
+                    _uiState.update {
+                        it.copy(
+                            databaseTransferProgress = progress,
+                            databaseTransferStatus = status
+                        )
+                    }
+                }
+                refreshDatabaseStorageUsage()
+                withContext(Dispatchers.IO) { loadInitialEngineState() }
+                _uiState.update {
+                    it.copy(
+                        searchQuery = "",
+                        searchResults = emptyList(),
+                        isSearching = false,
+                        isDatabaseTransferBusy = false,
+                        databaseTransferProgress = null,
+                        databaseTransferStatus = null,
+                        userMessage = "تم حذف قاعدة البيانات."
+                    )
+                }
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isDatabaseTransferBusy = false,
+                        databaseTransferProgress = null,
+                        databaseTransferStatus = null,
+                        userMessage = t.localizedMessage ?: "فشل حذف قاعدة البيانات."
+                    )
+                }
+            } finally {
+                refreshStatsAndFiles()
+            }
+        }
     }
 
     override fun onCleared() {

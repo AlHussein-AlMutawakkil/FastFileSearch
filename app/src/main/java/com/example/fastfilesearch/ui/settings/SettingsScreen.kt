@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.SearchUiState
 import com.example.fastfilesearch.ai.AiBackendType
+import com.example.fastfilesearch.database.AppDataUsageHelper
 import com.example.fastfilesearch.ui.designsystem.AppMonochromeSwitch
 import com.example.fastfilesearch.ui.designsystem.AppNavigationRow
 import com.example.fastfilesearch.ui.designsystem.AppSectionCard
@@ -59,6 +61,7 @@ fun SettingsScreen(
     onToggleShowAllRows: (Boolean) -> Unit,
     onToggleVerticalCopyFormat: (Boolean) -> Unit,
     onToggleExpandFullCellText: (Boolean) -> Unit,
+    onNavigateToDatabase: () -> Unit = {},
     onNavigateToWorkspaces: () -> Unit = {},
     onToggleBackgroundSync: (Boolean) -> Unit = {},
     onNavigateToDefaultSearchMethod: () -> Unit = {},
@@ -175,6 +178,16 @@ fun SettingsScreen(
 
             // Card 2: المجلدات والفهرسة
             AppSectionCard {
+                item {
+                    AppNavigationRow(
+                        title = "قاعدة البيانات",
+                        value = AppDataUsageHelper.formatBytesEnglish(uiState.dataUsageBreakdown.totalAppDataBytes),
+                        icon = Icons.Default.Storage,
+                        showChevron = false,
+                        onClick = onNavigateToDatabase
+                    )
+                }
+
                 item {
                     AppNavigationRow(
                         title = "المجلدات",
