@@ -1,5 +1,6 @@
 package com.example.fastfilesearch.desktop.database
 
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
 import com.example.fastfilesearch.desktop.storage.DesktopAppStorage
 import com.sun.jna.Platform
 import com.sun.jna.platform.win32.Crypt32Util
@@ -38,7 +39,8 @@ interface DesktopDekProtector {
  */
 object WindowsDpapiDekProtector : DesktopDekProtector {
     override val wrappingMode: String = "WINDOWS_DPAPI"
-    private val entropyBytes = "SafeSearch-Desktop-Index-DEK-v1".toByteArray(StandardCharsets.UTF_8)
+    private val entropyBytes: ByteArray
+        get() = DesktopEditionConfig.current.dpapiEntropy.toByteArray(StandardCharsets.UTF_8)
 
     override fun protect(plainDek: ByteArray): ByteArray {
         if (!Platform.isWindows()) {
@@ -49,7 +51,7 @@ object WindowsDpapiDekProtector : DesktopDekProtector {
                 plainDek,
                 entropyBytes,
                 0,
-                "SafeSearch Index Encryption Key",
+                DesktopEditionConfig.current.dpapiDescription,
                 null
             )
         } catch (t: Throwable) {
@@ -251,7 +253,7 @@ class DesktopDatabaseKeyManager(
         keyFile.parentFile?.mkdirs()
         val out = ByteArrayOutputStream()
         OutputStreamWriter(out, StandardCharsets.UTF_8).use { writer ->
-            props.store(writer, "SafeSearch Index Key Envelope (v1)")
+            props.store(writer, DesktopEditionConfig.current.keyEnvelopeComment)
         }
         val tempFile = File(keyFile.parentFile, "${keyFile.name}.tmp")
         try {

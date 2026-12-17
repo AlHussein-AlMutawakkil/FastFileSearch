@@ -1,5 +1,6 @@
 package com.example.fastfilesearch.database
 
+import com.example.fastfilesearch.edition.EditionConfig
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.EOFException
@@ -366,7 +367,7 @@ object PortableDatabasePackageCodec {
             offset += read
         }
         if (offset < HEADER_SIZE_BYTES) {
-            throw DatabasePackageException("الملف صغير جداً ولا يمثل نسخة قاعدة بيانات صالحة من بحث آمن.")
+            throw DatabasePackageException("الملف صغير جداً ولا يمثل نسخة قاعدة بيانات صالحة من ${EditionConfig.appName}.")
         }
         return bytes
     }

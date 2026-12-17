@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
@@ -90,11 +91,12 @@ data class DesktopColors(
     val controlActiveContent: Color,
     val dangerText: Color,
     val highlightBg: Color,
-    val highlightFg: Color
+    val highlightFg: Color,
+    val statusSuccess: Color = Color(0xFF1E7E34)
 )
 
 object DesktopDesignTokens {
-    const val DESKTOP_APP_VERSION = "6.0.0"
+    const val DESKTOP_APP_VERSION = "8.0.0"
 
     val AppLogo: ImageVector by lazy {
         ImageVector.Builder(
@@ -111,7 +113,7 @@ object DesktopDesignTokens {
         ).build()
     }
 
-    val LightColors = DesktopColors(
+    private val BaseLightColors = DesktopColors(
         isDark = false,
         screenBackground = Color(0xFFF5F6F8),
         sidebarBackground = Color(0xFFFFFFFF),
@@ -124,10 +126,11 @@ object DesktopDesignTokens {
         controlActiveContent = Color(0xFFFFFFFF),
         dangerText = Color(0xFFB3261E),
         highlightBg = Color(0xFFFFECB3),
-        highlightFg = Color(0xFF332600)
+        highlightFg = Color(0xFF332600),
+        statusSuccess = Color(0xFF1E7E34)
     )
 
-    val DarkColors = DesktopColors(
+    private val BaseDarkColors = DesktopColors(
         isDark = true,
         screenBackground = Color(0xFF0E0F12),
         sidebarBackground = Color(0xFF141519),
@@ -140,8 +143,41 @@ object DesktopDesignTokens {
         controlActiveContent = Color(0xFF141416),
         dangerText = Color(0xFFF2B8B5),
         highlightBg = Color(0xFF3D351A),
-        highlightFg = Color(0xFFFFE082)
+        highlightFg = Color(0xFFFFE082),
+        statusSuccess = Color(0xFF1E7E34)
     )
+
+    val LightColors: DesktopColors by lazy {
+        val ov = DesktopEditionConfig.current.colorPaletteOverride ?: return@lazy BaseLightColors
+        BaseLightColors.copy(
+            screenBackground = ov.lightScreenBackground?.let { Color(it) } ?: BaseLightColors.screenBackground,
+            sidebarBackground = ov.lightSidebarBackground?.let { Color(it) } ?: BaseLightColors.sidebarBackground,
+            cardBackground = ov.lightCardBackground?.let { Color(it) } ?: BaseLightColors.cardBackground,
+            subCardBackground = ov.lightSubCardBackground?.let { Color(it) } ?: BaseLightColors.subCardBackground,
+            divider = ov.lightDivider?.let { Color(it) } ?: BaseLightColors.divider,
+            controlActiveBackground = ov.lightControlActiveBackground?.let { Color(it) } ?: BaseLightColors.controlActiveBackground,
+            controlActiveContent = ov.lightControlActiveContent?.let { Color(it) } ?: BaseLightColors.controlActiveContent,
+            highlightBg = ov.lightHighlightBg?.let { Color(it) } ?: BaseLightColors.highlightBg,
+            highlightFg = ov.lightHighlightFg?.let { Color(it) } ?: BaseLightColors.highlightFg,
+            statusSuccess = ov.statusSuccess?.let { Color(it) } ?: BaseLightColors.statusSuccess
+        )
+    }
+
+    val DarkColors: DesktopColors by lazy {
+        val ov = DesktopEditionConfig.current.colorPaletteOverride ?: return@lazy BaseDarkColors
+        BaseDarkColors.copy(
+            screenBackground = ov.darkScreenBackground?.let { Color(it) } ?: BaseDarkColors.screenBackground,
+            sidebarBackground = ov.darkSidebarBackground?.let { Color(it) } ?: BaseDarkColors.sidebarBackground,
+            cardBackground = ov.darkCardBackground?.let { Color(it) } ?: BaseDarkColors.cardBackground,
+            subCardBackground = ov.darkSubCardBackground?.let { Color(it) } ?: BaseDarkColors.subCardBackground,
+            divider = ov.darkDivider?.let { Color(it) } ?: BaseDarkColors.divider,
+            controlActiveBackground = ov.darkControlActiveBackground?.let { Color(it) } ?: BaseDarkColors.controlActiveBackground,
+            controlActiveContent = ov.darkControlActiveContent?.let { Color(it) } ?: BaseDarkColors.controlActiveContent,
+            highlightBg = ov.darkHighlightBg?.let { Color(it) } ?: BaseDarkColors.highlightBg,
+            highlightFg = ov.darkHighlightFg?.let { Color(it) } ?: BaseDarkColors.highlightFg,
+            statusSuccess = ov.statusSuccess?.let { Color(it) } ?: BaseDarkColors.statusSuccess
+        )
+    }
 
     // Windows 11 / WinUI 3 Desktop Geometry
     val CardCornerRadius: Dp = 8.dp

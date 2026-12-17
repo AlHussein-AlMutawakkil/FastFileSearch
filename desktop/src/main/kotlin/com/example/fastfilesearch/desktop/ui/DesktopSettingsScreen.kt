@@ -1,6 +1,7 @@
 package com.example.fastfilesearch.desktop.ui
 
 import androidx.compose.foundation.background
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -360,7 +361,7 @@ fun DesktopSettingsScreen(
                 InfoRow("JSON", ".json")
                 InfoRow("Markdown", ".md")
                 HorizontalDivider(color = colors.divider, thickness = 1.dp)
-                InfoRow("إصدار سطح المكتب", "بحث آمن ${DesktopDesignTokens.DESKTOP_APP_VERSION}")
+                InfoRow("إصدار سطح المكتب", "${DesktopEditionConfig.current.appName} ${DesktopDesignTokens.DESKTOP_APP_VERSION}")
                 Spacer(modifier = Modifier.height(4.dp))
                 DesktopSecondaryButton(
                     text = "حول التطبيق والتواصل والسياسات",

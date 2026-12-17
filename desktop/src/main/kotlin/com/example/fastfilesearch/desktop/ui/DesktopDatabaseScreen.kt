@@ -1,6 +1,7 @@
 package com.example.fastfilesearch.desktop.ui
 
 import androidx.compose.foundation.background
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,7 +81,7 @@ internal object DesktopDatabaseFileDialogs {
     ): File? {
         val ext = mode.extension
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        val defaultName = "بحث_آمن_$stamp.$ext"
+        val defaultName = "${DesktopEditionConfig.current.exportFilePrefix}_$stamp.$ext"
         var selected: File? = null
         val task = Runnable {
             selected = try {
@@ -98,7 +99,7 @@ internal object DesktopDatabaseFileDialogs {
                 val chooser = JFileChooser()
                 chooser.dialogTitle = "تصدير قاعدة البيانات (.$ext)"
                 chooser.selectedFile = File(defaultName)
-                chooser.fileFilter = FileNameExtensionFilter("SafeSearch Database (*.$ext)", ext)
+                chooser.fileFilter = FileNameExtensionFilter("${DesktopEditionConfig.current.databaseFileFilterLabel} (*.$ext)", ext)
                 if (chooser.showSaveDialog(parentFrame) == JFileChooser.APPROVE_OPTION) {
                     ensureExtension(chooser.selectedFile, ext)
                 } else {
@@ -133,7 +134,7 @@ internal object DesktopDatabaseFileDialogs {
             } catch (_: Throwable) {
                 val chooser = JFileChooser()
                 chooser.dialogTitle = "استيراد قاعدة البيانات (.$ext1 / .$ext2)"
-                chooser.fileFilter = FileNameExtensionFilter("SafeSearch Database (*.$ext1, *.$ext2)", ext1, ext2)
+                chooser.fileFilter = FileNameExtensionFilter("${DesktopEditionConfig.current.databaseFileFilterLabel} (*.$ext1, *.$ext2)", ext1, ext2)
                 if (chooser.showOpenDialog(parentFrame) == JFileChooser.APPROVE_OPTION) {
                     chooser.selectedFile
                 } else {
@@ -174,6 +175,9 @@ fun DesktopDatabaseScreen(
     pendingImportRequiresPassword: Boolean,
     pendingImportPasswordError: String?,
     pendingImportPreview: DesktopDatabaseImportPreview?,
+    canExportDatabase: Boolean = true,
+    canImportDatabase: Boolean = true,
+    onPermissionDenied: (String) -> Unit = {},
     onDismissStatusBanner: () -> Unit,
     onRefreshStorageUsage: () -> Unit,
     onExportDatabase: (File, DesktopDatabasePackageMode, CharArray?) -> Unit,
@@ -354,7 +358,13 @@ fun DesktopDatabaseScreen(
                             text = "تصدير قاعدة البيانات",
                             icon = Icons.Outlined.Upload,
                             enabled = !isTransferBusy,
-                            onClick = { showExportModeDialog = true },
+                            onClick = {
+                                if (!canExportDatabase) {
+                                    onPermissionDenied("ميزة تصدير قاعدة البيانات غير مفعّلة في هذا الترخيص.")
+                                } else {
+                                    showExportModeDialog = true
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         DesktopSecondaryButton(
@@ -362,9 +372,13 @@ fun DesktopDatabaseScreen(
                             icon = Icons.Outlined.Download,
                             enabled = !isTransferBusy,
                             onClick = {
-                                val file = DesktopDatabaseFileDialogs.pickImportBackupFile(ownerFrame)
-                                if (file != null) {
-                                    onImportFileSelected(file)
+                                if (!canImportDatabase) {
+                                    onPermissionDenied("ميزة استيراد قاعدة البيانات غير مفعّلة في هذا الترخيص.")
+                                } else {
+                                    val file = DesktopDatabaseFileDialogs.pickImportBackupFile(ownerFrame)
+                                    if (file != null) {
+                                        onImportFileSelected(file)
+                                    }
                                 }
                             },
                             modifier = Modifier.weight(1f)

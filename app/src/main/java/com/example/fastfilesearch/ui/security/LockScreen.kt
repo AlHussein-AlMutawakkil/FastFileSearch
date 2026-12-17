@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import com.example.fastfilesearch.R
+import com.example.fastfilesearch.edition.EditionBrandLogo
 import com.example.fastfilesearch.security.AppLockManager
 import com.example.fastfilesearch.security.AppLockMode
 import com.example.fastfilesearch.security.LockCredentialHelper
@@ -208,17 +210,15 @@ fun LockScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_app_logo),
+                EditionBrandLogo(
                     contentDescription = "شعار التطبيق",
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(60.dp)
+                    tint = colors.textPrimary
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "بحث آمن",
+                    text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary

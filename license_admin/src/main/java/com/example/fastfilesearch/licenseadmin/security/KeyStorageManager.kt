@@ -3,6 +3,7 @@ package com.example.fastfilesearch.licenseadmin.security
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import com.example.fastfilesearch.licenseadmin.edition.EditionConfig
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
@@ -21,8 +22,8 @@ import javax.crypto.spec.SecretKeySpec
 
 object KeyStorageManager {
 
-    const val EMBEDDED_PUBLIC_KEY_BASE64 =
-        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERt37fPahuYV+EG8Jr9zMBgYjxJdgjKaKq5CFNjVrFve5EL7N7lB1zDAqtyNniG2NkPGZbzWbLVBx1ZwjCaM5HQ=="
+    val EMBEDDED_PUBLIC_KEY_BASE64: String
+        get() = EditionConfig.embeddedPublicKeyBase64
 
     private const val PREFS_NAME = "admin_secure_key_prefs"
     private const val KEY_CIPHERTEXT = "encrypted_private_key"
@@ -78,7 +79,7 @@ object KeyStorageManager {
             val isValid = verifyKeyMatch(privateKey, EMBEDDED_PUBLIC_KEY_BASE64)
             if (!isValid) {
                 return Result.failure(
-                    IllegalArgumentException("المفتاح الخاص المستورد لا يطابق المفتاح العام لتطبيق «بحث آمن». يرجى التأكد من اختيار الملف الصحيح.")
+                    IllegalArgumentException("المفتاح الخاص المستورد لا يطابق المفتاح العام المعتمد. يرجى التأكد من اختيار الملف الصحيح.")
                 )
             }
 

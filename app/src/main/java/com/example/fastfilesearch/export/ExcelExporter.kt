@@ -3,6 +3,7 @@ package com.example.fastfilesearch.export
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.example.fastfilesearch.edition.EditionConfig
 import com.example.fastfilesearch.model.SearchResult
 import com.example.fastfilesearch.ui.TableCellHelper
 import com.example.fastfilesearch.ui.selection.SelectedCellData
@@ -311,7 +312,7 @@ object ExcelExporter {
     private fun writeWorkbookToCache(context: Context, workbook: XSSFWorkbook): File {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        val file = File(dir, "بحث_آمن_$timestamp.xlsx")
+        val file = File(dir, "${EditionConfig.exportFilePrefix}_$timestamp.xlsx")
         FileOutputStream(file).use { out ->
             workbook.write(out)
         }

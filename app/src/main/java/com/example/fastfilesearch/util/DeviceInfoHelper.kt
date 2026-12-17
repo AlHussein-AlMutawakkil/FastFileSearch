@@ -44,9 +44,9 @@ object DeviceInfoHelper {
     fun getAppVersion(context: Context): String {
         return try {
             val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            pInfo.versionName ?: "7.1.0"
+            pInfo.versionName ?: "8.0.0"
         } catch (_: Exception) {
-            "7.1.0"
+            "8.0.0"
         }
     }
 
@@ -71,7 +71,7 @@ object DeviceInfoHelper {
                 pInfo.versionCode
             }
         } catch (_: Exception) {
-            600
+            800
         }
     }
 

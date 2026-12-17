@@ -3,6 +3,7 @@
 package com.example.fastfilesearch.desktop.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -444,7 +445,7 @@ fun DesktopSearchScreen(
         }
         if (!selectionState.isActive) return
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        val targetFile = DesktopSystemActions.pickSaveExcelFile("تحديد_بحث_آمن_$timestamp.xlsx") ?: return
+        val targetFile = DesktopSystemActions.pickSaveExcelFile("تحديد_${DesktopEditionConfig.current.exportFilePrefix}_$timestamp.xlsx") ?: return
         val snapshotState = selectionState
         scope.launch {
             try {
@@ -462,7 +463,7 @@ fun DesktopSearchScreen(
         }
     }
 
-    fun exportResultsToExcel(resultsToExport: List<SearchResult>, prefix: String = "بحث_آمن") {
+    fun exportResultsToExcel(resultsToExport: List<SearchResult>, prefix: String = DesktopEditionConfig.current.exportFilePrefix) {
         if (!canExportExcel) {
             statusMessage = "ميزة تصدير Excel غير مفعّلة في هذا الترخيص."
             return
@@ -558,7 +559,7 @@ fun DesktopSearchScreen(
         if (selectionState.isActive) {
             exportSelectionToExcel()
         } else if (effectiveResults.isNotEmpty()) {
-            exportResultsToExcel(effectiveResults, "بحث_آمن")
+            exportResultsToExcel(effectiveResults, DesktopEditionConfig.current.exportFilePrefix)
         }
     }
 

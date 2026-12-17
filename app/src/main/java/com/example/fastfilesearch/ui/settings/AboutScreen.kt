@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.R
+import com.example.fastfilesearch.edition.EditionAboutLogoBadge
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.AppNavigationRow
 import com.example.fastfilesearch.ui.designsystem.AppSectionCard
@@ -73,6 +75,7 @@ fun AboutScreen(
     var activeDialogTitle by remember { mutableStateOf<String?>(null) }
     var activeDialogContent by remember { mutableStateOf<String?>(null) }
 
+    val appName = stringResource(R.string.app_name)
     val appVersion = remember(context) {
         DeviceInfoHelper.getAppVersion(context)
     }
@@ -120,7 +123,7 @@ fun AboutScreen(
             .navigationBarsPadding()
     ) {
         AppTopBar(
-            title = "حول بحث آمن",
+            title = "حول $appName",
             onBack = onBack
         )
 
@@ -145,23 +148,13 @@ fun AboutScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.controlActiveBackground),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_app_logo),
-                            contentDescription = null,
-                            tint = colors.controlActiveContent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    EditionAboutLogoBadge(
+                        badgeBackground = colors.controlActiveBackground,
+                        iconTint = colors.controlActiveContent
+                    )
 
                     Text(
-                        text = "بحث آمن",
+                        text = appName,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary
@@ -172,7 +165,7 @@ fun AboutScreen(
 
                 // Line 2: Description
                 Text(
-                    text = "بحث آمن محرك بحث محلي فائق السرعة وفهرسة متقدمة لمستندات أوفيس والجداول وملفات PDF والنصوص مع مطابقة عربية ذكية ودعم كامل دون اتصال.",
+                    text = "$appName محرك بحث محلي فائق السرعة وفهرسة متقدمة لمستندات أوفيس والجداول وملفات PDF والنصوص مع مطابقة عربية ذكية ودعم كامل دون اتصال.",
                     fontSize = 13.sp,
                     color = colors.textSecondary,
                     lineHeight = 19.sp
@@ -264,7 +257,7 @@ fun AboutScreen(
                         showChevron = true,
                         onClick = {
                             activeDialogTitle = "اتفاقية الخدمة"
-                            activeDialogContent = "تطبيق «بحث آمن» هو أداة مجانية للبحث المحلي في الملفات والمستندات على جهازك دون إرسال أي بيانات إلى خوادم خارجية."
+                            activeDialogContent = "تطبيق «$appName» هو أداة مجانية للبحث المحلي في الملفات والمستندات على جهازك دون إرسال أي بيانات إلى خوادم خارجية."
                         }
                     )
                 }

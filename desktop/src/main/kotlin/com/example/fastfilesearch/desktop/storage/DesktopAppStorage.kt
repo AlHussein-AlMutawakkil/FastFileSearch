@@ -1,5 +1,6 @@
 package com.example.fastfilesearch.desktop.storage
 
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -13,12 +14,17 @@ import java.util.Properties
  */
 object DesktopAppStorage {
 
-    private const val APP_FOLDER_NAME = "SafeSearch"
+    val appFolderName: String
+        get() = DesktopEditionConfig.current.storageFolderName
 
-    fun defaultAppDataDir(): File {
+    fun resolveAppDataDir(folderName: String = appFolderName): File {
         val localAppData = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
             ?: (System.getProperty("user.home") + File.separator + "AppData" + File.separator + "Local")
-        return File(localAppData, APP_FOLDER_NAME).apply { mkdirs() }
+        return File(localAppData, folderName)
+    }
+
+    fun defaultAppDataDir(folderName: String = appFolderName): File {
+        return resolveAppDataDir(folderName).apply { mkdirs() }
     }
 
     fun getIndexDatabaseFile(baseDir: File = defaultAppDataDir()): File {
@@ -65,7 +71,7 @@ object DesktopAppStorage {
         file.parentFile?.mkdirs()
         FileOutputStream(file).use { fos ->
             OutputStreamWriter(fos, StandardCharsets.UTF_8).use { writer ->
-                props.store(writer, "SafeSearch Desktop Local Storage")
+                props.store(writer, DesktopEditionConfig.current.storagePropertiesComment)
             }
         }
     }

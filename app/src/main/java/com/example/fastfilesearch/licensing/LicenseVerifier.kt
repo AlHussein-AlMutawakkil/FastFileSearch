@@ -1,5 +1,6 @@
 package com.example.fastfilesearch.licensing
 
+import com.example.fastfilesearch.edition.EditionConfig
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.PublicKey
@@ -9,8 +10,8 @@ import java.util.Base64
 
 object LicenseVerifier {
     // Embedded ECDSA P-256 Public Key (X.509 Base64) - NO private key in app
-    const val DEFAULT_PUBLIC_KEY_BASE64 =
-        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERt37fPahuYV+EG8Jr9zMBgYjxJdgjKaKq5CFNjVrFve5EL7N7lB1zDAqtyNniG2NkPGZbzWbLVBx1ZwjCaM5HQ=="
+    val DEFAULT_PUBLIC_KEY_BASE64: String
+        get() = EditionConfig.licensePublicKeyBase64
 
     private const val PREFIX = "BA1"
 
@@ -48,6 +49,8 @@ object LicenseVerifier {
         val ex = extractInt("ex", 1)
         val lk = extractInt("lk", 1)
         val bg = extractInt("bg", 1)
+        val dx = extractInt("dx", 1)
+        val di = extractInt("di", 1)
 
         return LicensePayload(
             v = v,
@@ -58,7 +61,9 @@ object LicenseVerifier {
             mw = mw,
             ex = ex,
             lk = lk,
-            bg = bg
+            bg = bg,
+            dx = dx,
+            di = di
         )
     }
 
@@ -243,7 +248,9 @@ object LicenseVerifier {
             mw = decoded.maxFolders,
             ex = if (decoded.allowExcel) 1 else 0,
             lk = if (decoded.allowAppLock) 1 else 0,
-            bg = if (decoded.allowAccess) 1 else 0
+            bg = if (decoded.allowAccess) 1 else 0,
+            dx = if (decoded.allowDbExport) 1 else 0,
+            di = if (decoded.allowDbImport) 1 else 0
         )
 
         return LicenseVerificationResult(

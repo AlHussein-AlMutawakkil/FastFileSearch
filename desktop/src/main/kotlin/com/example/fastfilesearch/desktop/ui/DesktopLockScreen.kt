@@ -1,6 +1,8 @@
 package com.example.fastfilesearch.desktop.ui
 
 import androidx.compose.foundation.background
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
+import com.example.fastfilesearch.desktop.edition.DesktopEditionLogo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,14 +105,15 @@ fun DesktopLockScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = DesktopDesignTokens.AppLogo,
-                    contentDescription = "شعار البرنامج",
+                DesktopEditionLogo(
+                    fallbackIcon = DesktopDesignTokens.AppLogo,
+                    standardSize = 68.dp,
+                    customSize = 88.dp,
                     tint = colors.textPrimary,
-                    modifier = Modifier.size(68.dp)
+                    contentDescription = "شعار البرنامج"
                 )
                 Text(
-                    text = "بحث آمن",
+                    text = DesktopEditionConfig.current.appName,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary

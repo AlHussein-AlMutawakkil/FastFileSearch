@@ -16,6 +16,80 @@ kotlin {
     jvmToolchain(21)
 }
 
+data class DesktopEditionBuildSpec(
+    val editionId: String,
+    val packageName: String,
+    val description: String,
+    val vendor: String,
+    val menuGroup: String,
+    val upgradeUuid: String,
+    val icoPath: String,
+    val extraResourcesDir: String? = null
+)
+
+val desktopEditions = mapOf(
+    "standard" to DesktopEditionBuildSpec(
+        editionId = "standard",
+        packageName = "SafeSearch",
+        description = "SafeSearch - Local File Search and Indexer",
+        vendor = "FastFileSearch",
+        menuGroup = "SafeSearch",
+        upgradeUuid = "8f4b2a9d-3e1c-4c7f-9b2a-5d6e7f8a9b0c",
+        icoPath = "src/main/resources/icon.ico",
+        extraResourcesDir = null
+    ),
+    "militaryPolice" to DesktopEditionBuildSpec(
+        editionId = "militaryPolice",
+        packageName = "MilitaryPoliceSearch",
+        description = "Military Police M.E.4 - Local File Search and Indexer",
+        vendor = "AlHussein",
+        menuGroup = "MilitaryPoliceSearch",
+        upgradeUuid = "c7e3b4a1-9f28-4d62-a519-3b8e0d4f7c12",
+        icoPath = "src/editions/militaryPolice/resources/icon_mp.ico",
+        extraResourcesDir = "src/editions/militaryPolice/resources"
+    )
+)
+
+val requestedEdition = (findProperty("edition") as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: "standard"
+val activeEdition = desktopEditions[requestedEdition]
+    ?: throw GradleException(
+        "Unknown desktop edition '$requestedEdition'. Supported editions: ${desktopEditions.keys.joinToString()}"
+    )
+
+val generatedEditionDir = layout.buildDirectory.dir("generated/edition/kotlin")
+
+val generateDesktopEditionConfig by tasks.registering {
+    val editionValue = activeEdition.editionId
+    val outDir = generatedEditionDir
+    inputs.property("editionId", editionValue)
+    outputs.dir(outDir)
+    doLast {
+        val pkgDir = outDir.get().asFile.resolve("com/example/fastfilesearch/desktop/edition")
+        pkgDir.mkdirs()
+        pkgDir.resolve("ActiveDesktopEdition.kt").writeText(
+            """
+            package com.example.fastfilesearch.desktop.edition
+
+            internal object ActiveDesktopEdition {
+                val ID: String = "$editionValue"
+            }
+            """.trimIndent() + "\n",
+            Charsets.UTF_8
+        )
+    }
+}
+
+kotlin {
+    sourceSets {
+        main {
+            kotlin.srcDir(generateDesktopEditionConfig)
+            if (activeEdition.extraResourcesDir != null) {
+                resources.srcDir(activeEdition.extraResourcesDir)
+            }
+        }
+    }
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
@@ -52,18 +126,18 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
-            packageName = "SafeSearch"
-            packageVersion = "6.0.0"
-            description = "SafeSearch - Local File Search and Indexer"
-            vendor = "FastFileSearch"
+            packageName = activeEdition.packageName
+            packageVersion = "8.0.0"
+            description = activeEdition.description
+            vendor = activeEdition.vendor
             includeAllModules = true
 
             windows {
-                menuGroup = "SafeSearch"
+                menuGroup = activeEdition.menuGroup
                 shortcut = true
                 perUserInstall = true
-                upgradeUuid = "8f4b2a9d-3e1c-4c7f-9b2a-5d6e7f8a9b0c"
-                iconFile.set(project.file("src/main/resources/icon.ico"))
+                upgradeUuid = activeEdition.upgradeUuid
+                iconFile.set(project.file(activeEdition.icoPath))
             }
         }
     }

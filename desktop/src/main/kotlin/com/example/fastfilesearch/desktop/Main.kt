@@ -1,6 +1,8 @@
 package com.example.fastfilesearch.desktop
 
 import androidx.compose.animation.core.animateDpAsState
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
+import com.example.fastfilesearch.desktop.edition.DesktopEditionLogo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,8 +75,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -156,8 +160,9 @@ fun main() {
     } catch (_: Throwable) {
     }
 
+    val activeEdition = DesktopEditionConfig.current
     val windowIconPainter = try {
-        Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")?.use { stream ->
+        Thread.currentThread().contextClassLoader.getResourceAsStream(activeEdition.windowIconResource)?.use { stream ->
             ImageIO.read(stream)?.toComposeImageBitmap()?.let { BitmapPainter(it) }
         }
     } catch (_: Throwable) {
@@ -168,7 +173,7 @@ fun main() {
         val windowState = rememberWindowState(width = 1220.dp, height = 800.dp)
         Window(
             onCloseRequest = ::exitApplication,
-            title = "بحث آمن",
+            title = activeEdition.appName,
             icon = windowIconPainter,
             state = windowState
         ) {
@@ -777,7 +782,7 @@ private fun DesktopMainShell(
                 isNavExpanded = !isCompactWidth
             }
         }
-        val navWidth by animateDpAsState(targetValue = if (isNavExpanded) 224.dp else 62.dp)
+        val navWidth by animateDpAsState(targetValue = if (isNavExpanded) expandedSidebarWidth() else 62.dp)
 
         Column(
             modifier = Modifier
@@ -827,45 +832,10 @@ private fun DesktopMainShell(
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = if (isNavExpanded) Arrangement.spacedBy(8.dp) else Arrangement.Center
-                    ) {
-                        FluentTooltip(if (isNavExpanded) "طيّ القائمة الجانبية" else "توسيع القائمة الجانبية") {
-                            IconButton(
-                                onClick = { isNavExpanded = !isNavExpanded },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = if (isNavExpanded) "طيّ القائمة" else "توسيع القائمة",
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-
-                        if (isNavExpanded) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "بحث آمن",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.textPrimary,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = "الإصدار ${DesktopDesignTokens.DESKTOP_APP_VERSION}",
-                                    fontSize = 11.sp,
-                                    color = colors.textSecondary,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
+                    DesktopSidebarHeader(
+                        isNavExpanded = isNavExpanded,
+                        onToggleNav = { isNavExpanded = !isNavExpanded }
+                    )
 
                     Spacer(modifier = Modifier.height(4.dp))
                     HorizontalDivider(color = colors.divider, thickness = 1.dp)
@@ -1266,6 +1236,12 @@ private fun DesktopMainShell(
                             pendingImportRequiresPassword = pendingImportRequiresPassword,
                             pendingImportPasswordError = pendingImportPasswordError,
                             pendingImportPreview = pendingImportPreview,
+                            canExportDatabase = licenseManager.canExportDatabase(),
+                            canImportDatabase = licenseManager.canImportDatabase(),
+                            onPermissionDenied = { msg ->
+                                dbTransferBanner = msg
+                                dbTransferIsError = true
+                            },
                             onDismissStatusBanner = { dbTransferBanner = null },
                             onRefreshStorageUsage = {
                                 scope.launch {
@@ -1275,6 +1251,12 @@ private fun DesktopMainShell(
                                 }
                             },
                             onExportDatabase = { targetFile, mode, pwdChars ->
+                                if (!licenseManager.canExportDatabase()) {
+                                    pwdChars?.let { Arrays.fill(it, '\u0000') }
+                                    dbTransferBanner = "ميزة تصدير قاعدة البيانات غير مفعّلة في هذا الترخيص."
+                                    dbTransferIsError = true
+                                    return@DesktopDatabaseScreen
+                                }
                                 if (isDbTransferBusy) {
                                     pwdChars?.let { Arrays.fill(it, '\u0000') }
                                     return@DesktopDatabaseScreen
@@ -1311,6 +1293,11 @@ private fun DesktopMainShell(
                                 }
                             },
                             onImportFileSelected = { selectedFile ->
+                                if (!licenseManager.canImportDatabase()) {
+                                    dbTransferBanner = "ميزة استيراد قاعدة البيانات غير مفعّلة في هذا الترخيص."
+                                    dbTransferIsError = true
+                                    return@DesktopDatabaseScreen
+                                }
                                 if (isDbTransferBusy) return@DesktopDatabaseScreen
                                 scope.launch {
                                     isDbTransferBusy = true
@@ -1567,6 +1554,74 @@ private fun DesktopMainShell(
     }
 }
 
+internal fun expandedSidebarWidth(): Dp =
+    if (DesktopEditionConfig.current.brandLogoResource != null) 276.dp else 240.dp
+
+@Composable
+internal fun DesktopSidebarHeader(
+    isNavExpanded: Boolean,
+    onToggleNav: () -> Unit,
+    onTitleLayout: (TextLayoutResult) -> Unit = {},
+    onSubtitleLayout: (TextLayoutResult) -> Unit = {}
+) {
+    val colors = LocalDesktopColors.current
+    val edition = DesktopEditionConfig.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (isNavExpanded) Arrangement.spacedBy(6.dp) else Arrangement.Center
+    ) {
+        FluentTooltip(if (isNavExpanded) "طيّ القائمة الجانبية" else "توسيع القائمة الجانبية") {
+            IconButton(
+                onClick = onToggleNav,
+                modifier = Modifier.size(30.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = if (isNavExpanded) "طيّ القائمة" else "توسيع القائمة",
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+
+        if (isNavExpanded) {
+            if (edition.brandLogoResource != null) {
+                DesktopEditionLogo(
+                    fallbackIcon = DesktopDesignTokens.AppLogo,
+                    standardSize = 24.dp,
+                    customSize = 42.dp,
+                    tint = colors.textPrimary,
+                    contentDescription = edition.appName
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = edition.sidebarTitle,
+                    fontSize = if (edition.sidebarSubtitle != null) 15.5.sp else 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    onTextLayout = onTitleLayout
+                )
+                edition.sidebarSubtitle?.let { subtitle ->
+                    Text(
+                        text = subtitle,
+                        fontSize = 11.sp,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        onTextLayout = onSubtitleLayout
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DesktopNavRailItem(
     title: String,
@@ -1702,7 +1757,7 @@ private fun DesktopStatusBar(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (watcherActive) Color(0xFF1E7E34) else colors.textSecondary.copy(alpha = 0.55f))
+                                .background(if (watcherActive) colors.statusSuccess else colors.textSecondary.copy(alpha = 0.55f))
                         )
                         Text(
                             text = if (watcherActive) "المراقبة الفورية نشطة" else "جاهز",
@@ -1753,6 +1808,14 @@ private fun DesktopStatusBar(
                     color = colors.textSecondary
                 )
 
+                Box(modifier = Modifier.width(1.dp).height(13.dp).background(colors.divider))
+
+                Text(
+                    text = "الإصدار ${DesktopDesignTokens.DESKTOP_APP_VERSION}",
+                    fontSize = 11.5.sp,
+                    color = colors.textSecondary
+                )
+
                 if (hasAiModel) {
                     val aiStatusText = when {
                         aiBackend == DesktopAiBackendType.GPU -> "AI: GPU"
@@ -1782,7 +1845,7 @@ private fun DesktopStatusBar(
                                     .clip(CircleShape)
                                     .background(
                                         when (aiBackend) {
-                                            DesktopAiBackendType.GPU -> Color(0xFF1E7E34)
+                                            DesktopAiBackendType.GPU -> colors.statusSuccess
                                             DesktopAiBackendType.CPU -> colors.textSecondary.copy(alpha = 0.7f)
                                             null -> colors.textSecondary.copy(alpha = 0.4f)
                                         }

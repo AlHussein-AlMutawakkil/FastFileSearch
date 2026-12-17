@@ -1013,6 +1013,11 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         mode: DatabasePackageMode,
         password: CharArray?
     ) {
+        if (!LicenseManager.getInstance(getApplication()).canExportDatabase()) {
+            password?.let { Arrays.fill(it, '\u0000') }
+            _uiState.update { it.copy(userMessage = "ميزة تصدير قاعدة البيانات غير مشمولة في الترخيص الحالي") }
+            return
+        }
         if (_uiState.value.isDatabaseTransferBusy) {
             password?.let { Arrays.fill(it, '\u0000') }
             return
@@ -1065,6 +1070,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onImportDatabaseFileSelected(sourceUri: Uri) {
+        if (!LicenseManager.getInstance(getApplication()).canImportDatabase()) {
+            _uiState.update { it.copy(userMessage = "ميزة استيراد قاعدة البيانات غير مشمولة في الترخيص الحالي") }
+            return
+        }
         if (_uiState.value.isDatabaseTransferBusy) return
         viewModelScope.launch {
             _uiState.update {

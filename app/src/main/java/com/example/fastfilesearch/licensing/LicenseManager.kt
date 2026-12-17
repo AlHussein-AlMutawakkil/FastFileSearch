@@ -131,6 +131,16 @@ class LicenseManager(private val context: Context) {
         return payload.allowBackgroundSync
     }
 
+    fun canExportDatabase(): Boolean {
+        val payload = getActivePayload() ?: return false
+        return payload.allowDatabaseExport
+    }
+
+    fun canImportDatabase(): Boolean {
+        val payload = getActivePayload() ?: return false
+        return payload.allowDatabaseImport
+    }
+
     /**
      * Checks clock tampering and expiry against payload.
      */

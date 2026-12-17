@@ -1,6 +1,8 @@
 package com.example.fastfilesearch.desktop.ui
 
 import androidx.compose.foundation.background
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
+import com.example.fastfilesearch.desktop.edition.DesktopEditionLogo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,16 +91,17 @@ fun DesktopActivationScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Icon(
-                imageVector = Icons.Outlined.VerifiedUser,
-                contentDescription = "شعار التفعيل",
+            DesktopEditionLogo(
+                fallbackIcon = Icons.Outlined.VerifiedUser,
+                standardSize = 54.dp,
+                customSize = 84.dp,
                 tint = colors.textPrimary,
-                modifier = Modifier.size(54.dp)
+                contentDescription = "شعار التفعيل"
             )
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "بحث آمن",
+                    text = DesktopEditionConfig.current.appName,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary

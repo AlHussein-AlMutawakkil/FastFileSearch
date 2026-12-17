@@ -73,6 +73,8 @@ object DesktopLicenseVerifier {
             ex = if (decoded.allowExcel) 1 else 0,
             lk = if (decoded.allowAppLock) 1 else 0,
             bg = if (decoded.allowAccess) 1 else 0,
+            dx = if (decoded.allowDbExport) 1 else 0,
+            di = if (decoded.allowDbImport) 1 else 0,
             planType = decoded.planTypeName
         )
 

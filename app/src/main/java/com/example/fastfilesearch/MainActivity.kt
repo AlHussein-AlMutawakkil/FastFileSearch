@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.FragmentActivity
@@ -54,6 +55,7 @@ import com.example.fastfilesearch.security.AppLockManager
 import com.example.fastfilesearch.ui.SearchScreen
 import com.example.fastfilesearch.ui.components.AppBottomNotificationOverlay
 import com.example.fastfilesearch.ui.components.AppNotificationManager
+import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
 import com.example.fastfilesearch.ui.designsystem.LocalAppColors
 import com.example.fastfilesearch.ui.designsystem.ProvideAppDesignTokens
 import com.example.fastfilesearch.ui.licensing.LicenseActivationScreen
@@ -71,9 +73,11 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         lockManager = AppLockManager.getInstance(this)
         licenseManager = LicenseManager.getInstance(this)
+        val lightNavBg = AppDesignTokens.LightColors.screenBackground.toArgb()
+        val darkNavBg = AppDesignTokens.DarkColors.screenBackground.toArgb()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.parseColor("#F5F6F8"), android.graphics.Color.BLACK)
+            navigationBarStyle = SystemBarStyle.auto(lightNavBg, darkNavBg)
         )
 
         handleIntent(intent)
@@ -99,11 +103,7 @@ class MainActivity : FragmentActivity() {
             insetsController.isAppearanceLightNavigationBars = !isDark
 
             LaunchedEffect(isDark) {
-                val navColor = if (isDark) {
-                    android.graphics.Color.BLACK
-                } else {
-                    android.graphics.Color.parseColor("#F5F6F8")
-                }
+                val navColor = if (isDark) darkNavBg else lightNavBg
                 @Suppress("DEPRECATION")
                 window.navigationBarColor = navColor
 
@@ -114,9 +114,9 @@ class MainActivity : FragmentActivity() {
                         SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                     },
                     navigationBarStyle = if (isDark) {
-                        SystemBarStyle.dark(android.graphics.Color.BLACK)
+                        SystemBarStyle.dark(darkNavBg)
                     } else {
-                        SystemBarStyle.light(android.graphics.Color.parseColor("#F5F6F8"), android.graphics.Color.parseColor("#F5F6F8"))
+                        SystemBarStyle.light(lightNavBg, lightNavBg)
                     }
                 )
             }

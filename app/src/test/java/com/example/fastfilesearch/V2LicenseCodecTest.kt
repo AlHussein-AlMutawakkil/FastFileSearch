@@ -301,4 +301,82 @@ class V2LicenseCodecTest {
         assertEquals(code, decoded)
         assertEquals(LicenseStatus.ACTIVE, LicenseVerifier.verifyV2(decoded, V2LicenseCodec.FP_TYPE_WV, hash6, nonce).status)
     }
+
+    @Test
+    fun testSeparateDatabaseExportAndImportPermissionsWithLegacyBackwardCompatibility() {
+        val hash6 = byteArrayOf(0x11, 0x22, 0x33, 0x44, 0x55, 0x66)
+        val nonce = 0x2468
+
+        // 1. Legacy V2 short code (version = 2) must remain compatible and allow DB export & import
+        val legacyPayload4 = V2LicenseCodec.packLegacyV2Payload4Bytes(
+            platform = V2LicenseCodec.PLATFORM_ANDROID,
+            expiryDaysSince2025 = 365,
+            planTypeCode = V2LicenseCodec.PLAN_YEARLY,
+            maxFolders = 5,
+            allowExcel = false,
+            allowAppLock = true,
+            allowAccess = true,
+            reservedBit = false
+        )
+        val legacySig6 = V2LicenseCodec.computeHmacTruncated6(legacyPayload4, V2LicenseCodec.FP_TYPE_WV, hash6, nonce)
+        val legacyCombined = ByteArray(10).also {
+            System.arraycopy(legacyPayload4, 0, it, 0, 4)
+            System.arraycopy(legacySig6, 0, it, 4, 6)
+        }
+        val legacyCode = V2LicenseCodec.formatGroupedCode16(V2LicenseCodec.encodeBase32Unambiguous(legacyCombined))
+        val legacyVerified = LicenseVerifier.verifyV2(legacyCode, V2LicenseCodec.FP_TYPE_WV, hash6, nonce)
+        assertEquals(LicenseStatus.ACTIVE, legacyVerified.status)
+        assertFalse(legacyVerified.payload!!.allowExcelExport)
+        assertTrue(legacyVerified.payload!!.allowDatabaseExport)
+        assertTrue(legacyVerified.payload!!.allowDatabaseImport)
+
+        // 2. Legacy V1 JSON payload without dx/di must default both to allowed
+        val legacyV1 = LicenseVerifier.parsePayloadJson(
+            """{"v":1,"id":"BA-1234-5678-90AB","iat":100,"exp":0,"mw":0,"ex":0,"lk":1,"bg":1}"""
+        )
+        assertFalse(legacyV1.allowExcelExport)
+        assertTrue(legacyV1.allowDatabaseExport)
+        assertTrue(legacyV1.allowDatabaseImport)
+
+        // 3. New V3 short codes keep Excel, DB Export, and DB Import completely independent
+        val exportOnlyCode = V2LicenseCodec.generateShortLicenseCode(
+            platform = V2LicenseCodec.PLATFORM_ANDROID,
+            expiryDaysSince2025 = 365,
+            planTypeCode = V2LicenseCodec.PLAN_YEARLY,
+            maxFolders = 4,
+            allowExcel = false,
+            allowAppLock = true,
+            allowAccess = true,
+            fpType = V2LicenseCodec.FP_TYPE_WV,
+            deviceHash6 = hash6,
+            installNonce = nonce,
+            allowDbExport = true,
+            allowDbImport = false
+        )
+        val exportOnlyVerified = LicenseVerifier.verifyV2(exportOnlyCode, V2LicenseCodec.FP_TYPE_WV, hash6, nonce)
+        assertEquals(LicenseStatus.ACTIVE, exportOnlyVerified.status)
+        assertFalse(exportOnlyVerified.payload!!.allowExcelExport)
+        assertTrue(exportOnlyVerified.payload!!.allowDatabaseExport)
+        assertFalse(exportOnlyVerified.payload!!.allowDatabaseImport)
+
+        val importOnlyCode = V2LicenseCodec.generateShortLicenseCode(
+            platform = V2LicenseCodec.PLATFORM_ANDROID,
+            expiryDaysSince2025 = 365,
+            planTypeCode = V2LicenseCodec.PLAN_YEARLY,
+            maxFolders = 4,
+            allowExcel = true,
+            allowAppLock = false,
+            allowAccess = true,
+            fpType = V2LicenseCodec.FP_TYPE_WV,
+            deviceHash6 = hash6,
+            installNonce = nonce,
+            allowDbExport = false,
+            allowDbImport = true
+        )
+        val importOnlyVerified = LicenseVerifier.verifyV2(importOnlyCode, V2LicenseCodec.FP_TYPE_WV, hash6, nonce)
+        assertEquals(LicenseStatus.ACTIVE, importOnlyVerified.status)
+        assertTrue(importOnlyVerified.payload!!.allowExcelExport)
+        assertFalse(importOnlyVerified.payload!!.allowDatabaseExport)
+        assertTrue(importOnlyVerified.payload!!.allowDatabaseImport)
+    }
 }

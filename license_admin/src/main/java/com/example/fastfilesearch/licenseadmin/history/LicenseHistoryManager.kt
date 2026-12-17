@@ -23,7 +23,9 @@ data class IssuedLicenseItem(
     val r2FpType: Int? = null,
     val r2DeviceHash6Hex: String? = null,
     val r2InstallNonce: Int? = null,
-    val platformCode: Int? = null
+    val platformCode: Int? = null,
+    val dbExport: Boolean = true,
+    val dbImport: Boolean = true
 )
 
 data class LicenseRenewalDraft(
@@ -94,6 +96,8 @@ object LicenseHistoryManager {
             sb.append("\"ex\":").append(if (item.excelExport) 1 else 0).append(",")
             sb.append("\"lk\":").append(if (item.appLock) 1 else 0).append(",")
             sb.append("\"bg\":").append(if (item.bgSync) 1 else 0).append(",")
+            sb.append("\"dx\":").append(if (item.dbExport) 1 else 0).append(",")
+            sb.append("\"di\":").append(if (item.dbImport) 1 else 0).append(",")
             sb.append("\"code\":\"").append(escape(item.licenseCode)).append("\"")
             if (item.manufacturer.isNotBlank()) sb.append(",\"m\":\"").append(escape(item.manufacturer)).append("\"")
             if (item.model.isNotBlank()) sb.append(",\"d\":\"").append(escape(item.model)).append("\"")
@@ -149,6 +153,8 @@ object LicenseHistoryManager {
             val ex = getInt("ex") == 1
             val lk = getInt("lk") == 1
             val bg = getInt("bg") == 1
+            val dx = getNullableInt("dx")?.let { it == 1 } ?: true
+            val di = getNullableInt("di")?.let { it == 1 } ?: true
             val code = getStr("code")
             val manufacturer = getStr("m")
             val model = getStr("d")
@@ -183,7 +189,9 @@ object LicenseHistoryManager {
                         r2FpType = r2FpType,
                         r2DeviceHash6Hex = r2DeviceHash6Hex,
                         r2InstallNonce = r2InstallNonce,
-                        platformCode = platformCode
+                        platformCode = platformCode,
+                        dbExport = dx,
+                        dbImport = di
                     )
                 )
             }

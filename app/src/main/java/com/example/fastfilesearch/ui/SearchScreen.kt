@@ -107,7 +107,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.example.fastfilesearch.R
 import com.example.fastfilesearch.SearchUiState
+import com.example.fastfilesearch.edition.EditionConfig
 import com.example.fastfilesearch.ai.AiInstructionPreset
 import com.example.fastfilesearch.ai.AiReportStyle
 import com.example.fastfilesearch.ai.CitationTarget
@@ -335,7 +338,7 @@ fun SearchScreen(
                 pendingExportItemCount = itemCount
                 lockManager.suppressNextLockOnce()
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                createDocumentLauncher.launch("بحث_آمن_$timestamp.xlsx")
+                createDocumentLauncher.launch("${EditionConfig.exportFilePrefix}_$timestamp.xlsx")
             } catch (e: Exception) {
                 onSetExportingState(false, null)
                 AppNotificationManager.show("فشل تجهيز ملف Excel: ${e.message}")
@@ -718,6 +721,8 @@ fun SearchScreen(
                     DatabaseManagementScreen(
                         uiState = uiState,
                         lockManager = lockManager,
+                        canExportDatabase = licenseManager.canExportDatabase(),
+                        canImportDatabase = licenseManager.canImportDatabase(),
                         onRefreshStorageUsage = onRefreshDatabaseStorageUsage,
                         onExportDatabaseToUri = onExportDatabaseToUri,
                         onImportFileSelected = onImportDatabaseFileSelected,
@@ -1118,7 +1123,7 @@ fun SearchScreen(
                                 } else if (uiState.workspaces.isNotEmpty()) {
                                     "جميع المجلدات (${uiState.workspaces.size})"
                                 } else {
-                                    "بحث آمن"
+                                    stringResource(R.string.app_name)
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Row(

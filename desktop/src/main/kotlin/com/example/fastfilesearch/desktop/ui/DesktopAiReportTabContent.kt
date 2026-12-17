@@ -595,7 +595,7 @@ private fun DesktopSingleAiReportCard(
                                     .clip(CircleShape)
                                     .background(
                                         if (aiState.activeBackend == DesktopAiBackendType.GPU) {
-                                            Color(0xFF1E7E34)
+                                            colors.statusSuccess
                                         } else {
                                             colors.textSecondary.copy(alpha = 0.7f)
                                         }

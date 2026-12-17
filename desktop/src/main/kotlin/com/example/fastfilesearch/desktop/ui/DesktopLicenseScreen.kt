@@ -181,6 +181,14 @@ fun DesktopLicenseScreen(
                         title = "المزامنة التلقائية بالخلفية",
                         value = if (payload?.allowAccess == true) "مفعّل" else "غير مفعّل"
                     )
+                    InfoRow(
+                        title = "تصدير قاعدة البيانات",
+                        value = if (payload?.allowDatabaseExport == true) "مفعّل" else "غير مفعّل"
+                    )
+                    InfoRow(
+                        title = "استيراد قاعدة البيانات",
+                        value = if (payload?.allowDatabaseImport == true) "مفعّل" else "غير مفعّل"
+                    )
 
                     HorizontalDivider(color = colors.divider, thickness = 1.dp)
 

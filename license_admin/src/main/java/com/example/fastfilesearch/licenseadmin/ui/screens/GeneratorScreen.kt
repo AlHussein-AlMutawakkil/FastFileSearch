@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -67,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -74,6 +77,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.licenseadmin.R
+import com.example.fastfilesearch.licenseadmin.edition.AdminEditionBrandLogo
 import com.example.fastfilesearch.licenseadmin.engine.AdminLicenseGenerator
 import com.example.fastfilesearch.licenseadmin.engine.ClientDeviceInfo
 import com.example.fastfilesearch.licenseadmin.engine.ParsedActivationRequest
@@ -161,6 +165,8 @@ fun GeneratorScreen(
     var excelExport by remember { mutableStateOf(true) }
     var appLock by remember { mutableStateOf(true) }
     var bgSync by remember { mutableStateOf(true) }
+    var dbExport by remember { mutableStateOf(true) }
+    var dbImport by remember { mutableStateOf(true) }
 
     LaunchedEffect(renewalDraft?.requestId) {
         val draft = renewalDraft ?: return@LaunchedEffect
@@ -213,6 +219,8 @@ fun GeneratorScreen(
         excelExport = item.excelExport
         appLock = item.appLock
         bgSync = item.bgSync
+        dbExport = item.dbExport
+        dbImport = item.dbImport
         if (item.exp <= 0L) {
             selectedDurationIndex = 4
         } else {
@@ -293,7 +301,7 @@ fun GeneratorScreen(
         ) {
             // Top Bar
             AppTopBar(
-                title = "بحث آمن - تفعيل",
+                title = stringResource(R.string.app_name),
                 actions = {
                     IconButton(
                         onClick = onNavigateToHistory,
@@ -313,17 +321,6 @@ fun GeneratorScreen(
                         Icon(
                             imageVector = Icons.Outlined.Settings,
                             contentDescription = "الإعدادات",
-                            tint = colors.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { showQrScannerDialog = true },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.QrCodeScanner,
-                            contentDescription = "مسح QR",
                             tint = colors.textPrimary,
                             modifier = Modifier.size(22.dp)
                         )
@@ -376,26 +373,38 @@ fun GeneratorScreen(
                             handleInstallationInput(it)
                         },
                         label = "كود الترخيص *",
-                        placeholder = "مثال: R2... أو BAR1... أو BA-A2B3-C4D5-E6F7",
                         isMonospace = true,
                         trailingIcon = {
-                            IconButton(
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    val item = clipboard?.primaryClip?.getItemAt(0)
-                                    val text = item?.text?.toString()?.trim()
-                                    if (!text.isNullOrBlank()) {
-                                        handleInstallationInput(text)
-                                    }
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ContentPaste,
-                                    contentDescription = "لصق من الحافظة",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { showQrScannerDialog = true },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.QrCodeScanner,
+                                        contentDescription = "مسح QR",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        val item = clipboard?.primaryClip?.getItemAt(0)
+                                        val text = item?.text?.toString()?.trim()
+                                        if (!text.isNullOrBlank()) {
+                                            handleInstallationInput(text)
+                                        }
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ContentPaste,
+                                        contentDescription = "لصق من الحافظة",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     )
@@ -447,8 +456,7 @@ fun GeneratorScreen(
                     AppTextField(
                         value = clientName,
                         onValueChange = { clientName = it },
-                        label = "اسم العميل / الجهة (اختياري)",
-                        placeholder = "مثال: شركة الأفق للتقنية"
+                        label = "اسم العميل / الجهة (اختياري)"
                     )
 
                     // 3. Duration Selection
@@ -497,7 +505,6 @@ fun GeneratorScreen(
                                 value = customDaysText,
                                 onValueChange = { customDaysText = it.filter { ch -> ch.isDigit() } },
                                 label = "عدد الأيام المخصص",
-                                placeholder = "مثال: 60",
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                             )
                         }
@@ -539,6 +546,24 @@ fun GeneratorScreen(
                                 icon = Icons.Outlined.Sync,
                                 checked = bgSync,
                                 onCheckedChange = { bgSync = it }
+                            )
+                        }
+                        item {
+                            AppToggleRow(
+                                title = "تصدير قاعدة البيانات",
+                                subtitle = "السماح بتصدير نسخة مشفّرة من قاعدة البيانات",
+                                icon = Icons.Outlined.Upload,
+                                checked = dbExport,
+                                onCheckedChange = { dbExport = it }
+                            )
+                        }
+                        item {
+                            AppToggleRow(
+                                title = "استيراد قاعدة البيانات",
+                                subtitle = "السماح باستيراد نسخة قاعدة بيانات مشفّرة",
+                                icon = Icons.Outlined.Download,
+                                checked = dbImport,
+                                onCheckedChange = { dbImport = it }
                             )
                         }
                     }
@@ -586,7 +611,9 @@ fun GeneratorScreen(
                                     allowAccess = bgSync,
                                     platform = activeR2.platformCode ?: V2LicenseCodec.PLATFORM_ANDROID,
                                     planType = planType,
-                                    nowSeconds = nowSeconds
+                                    nowSeconds = nowSeconds,
+                                    dbExport = dbExport,
+                                    dbImport = dbImport
                                 )
                             } else {
                                 val privKey = KeyStorageManager.getPrivateKey(context)
@@ -602,7 +629,9 @@ fun GeneratorScreen(
                                     maxWorkspaces = maxWs,
                                     excelExport = excelExport,
                                     appLock = appLock,
-                                    bgSync = bgSync
+                                    bgSync = bgSync,
+                                    dbExport = dbExport,
+                                    dbImport = dbImport
                                 )
                             }
 
@@ -641,7 +670,9 @@ fun GeneratorScreen(
                                         r2FpType = activeR2?.fpType,
                                         r2DeviceHash6Hex = activeR2?.deviceHash6?.let { V2LicenseCodec.bytesToHexLower(it) },
                                         r2InstallNonce = activeR2?.installNonce,
-                                        platformCode = activeR2?.platformCode
+                                        platformCode = activeR2?.platformCode,
+                                        dbExport = dbExport,
+                                        dbImport = dbImport
                                     )
                                 )
 
@@ -801,11 +832,10 @@ fun KeyImportBanner(
                 .background(colors.subCardBackground),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_encrypted_shield),
-                contentDescription = null,
-                tint = colors.textPrimary,
-                modifier = Modifier.size(32.dp)
+            AdminEditionBrandLogo(
+                standardSize = 32.dp,
+                customSize = 48.dp,
+                tint = colors.textPrimary
             )
         }
 
@@ -965,7 +995,7 @@ fun LicenseOutputCard(
             }
             Box(modifier = Modifier.weight(1f)) {
                 AppSecondaryButton(
-                    text = "مشاركة (واتساب)",
+                    text = "مشاركة",
                     icon = Icons.Outlined.Share,
                     onClick = onShare
                 )

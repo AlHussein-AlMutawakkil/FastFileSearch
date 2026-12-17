@@ -19,7 +19,9 @@ data class AdminLicensePayload(
     val mw: Int = 0,
     val ex: Int = 1,
     val lk: Int = 1,
-    val bg: Int = 1
+    val bg: Int = 1,
+    val dx: Int = 1,
+    val di: Int = 1
 )
 
 data class ClientDeviceInfo(
@@ -192,7 +194,9 @@ object AdminLicenseGenerator {
         maxWorkspaces: Int,
         excelExport: Boolean,
         appLock: Boolean,
-        bgSync: Boolean
+        bgSync: Boolean,
+        dbExport: Boolean = true,
+        dbImport: Boolean = true
     ): String {
         val cleanId = cleanInstallationId(installationId)
         val sb = StringBuilder("{")
@@ -207,7 +211,9 @@ object AdminLicenseGenerator {
         sb.append("\"mw\":").append(maxWorkspaces).append(",")
         sb.append("\"ex\":").append(if (excelExport) 1 else 0).append(",")
         sb.append("\"lk\":").append(if (appLock) 1 else 0).append(",")
-        sb.append("\"bg\":").append(if (bgSync) 1 else 0)
+        sb.append("\"bg\":").append(if (bgSync) 1 else 0).append(",")
+        sb.append("\"dx\":").append(if (dbExport) 1 else 0).append(",")
+        sb.append("\"di\":").append(if (dbImport) 1 else 0)
         sb.append("}")
         return sb.toString()
     }
@@ -225,7 +231,9 @@ object AdminLicenseGenerator {
         excelExport: Boolean = true,
         appLock: Boolean = true,
         bgSync: Boolean = true,
-        publicKeyBase64: String = KeyStorageManager.EMBEDDED_PUBLIC_KEY_BASE64
+        publicKeyBase64: String = KeyStorageManager.EMBEDDED_PUBLIC_KEY_BASE64,
+        dbExport: Boolean = true,
+        dbImport: Boolean = true
     ): Result<String> {
         val cleanId = cleanInstallationId(installationId)
         if (cleanId.isBlank()) {
@@ -244,7 +252,9 @@ object AdminLicenseGenerator {
                 maxWorkspaces = maxWorkspaces,
                 excelExport = excelExport,
                 appLock = appLock,
-                bgSync = bgSync
+                bgSync = bgSync,
+                dbExport = dbExport,
+                dbImport = dbImport
             )
 
             val payloadBytes = jsonPayload.toByteArray(StandardCharsets.UTF_8)
@@ -293,7 +303,9 @@ object AdminLicenseGenerator {
         allowAccess: Boolean = true,
         platform: Int = parsedRequest.platformCode ?: V2LicenseCodec.PLATFORM_ANDROID,
         planType: String? = null,
-        nowSeconds: Long = System.currentTimeMillis() / 1000L
+        nowSeconds: Long = System.currentTimeMillis() / 1000L,
+        dbExport: Boolean = true,
+        dbImport: Boolean = true
     ): Result<String> {
         val fpType = parsedRequest.fpType
         val hash6 = parsedRequest.deviceHash6
@@ -312,7 +324,9 @@ object AdminLicenseGenerator {
             allowAccess = allowAccess,
             platform = platform,
             planType = planType,
-            nowSeconds = nowSeconds
+            nowSeconds = nowSeconds,
+            dbExport = dbExport,
+            dbImport = dbImport
         )
     }
 
@@ -327,7 +341,9 @@ object AdminLicenseGenerator {
         allowAccess: Boolean = true,
         platform: Int = V2LicenseCodec.PLATFORM_ANDROID,
         planType: String? = null,
-        nowSeconds: Long = System.currentTimeMillis() / 1000L
+        nowSeconds: Long = System.currentTimeMillis() / 1000L,
+        dbExport: Boolean = true,
+        dbImport: Boolean = true
     ): Result<String> {
         return try {
             require(deviceHash6.size == 6) { "deviceHash6 must be 6 bytes" }
@@ -351,7 +367,9 @@ object AdminLicenseGenerator {
                 allowAccess = allowAccess,
                 fpType = fpType,
                 deviceHash6 = deviceHash6,
-                installNonce = installNonce
+                installNonce = installNonce,
+                allowDbExport = dbExport,
+                allowDbImport = dbImport
             )
             Result.success(code)
         } catch (e: Exception) {
@@ -389,7 +407,9 @@ object AdminLicenseGenerator {
                 mw = decoded.maxFolders,
                 ex = if (decoded.allowExcel) 1 else 0,
                 lk = if (decoded.allowAppLock) 1 else 0,
-                bg = if (decoded.allowAccess) 1 else 0
+                bg = if (decoded.allowAccess) 1 else 0,
+                dx = if (decoded.allowDbExport) 1 else 0,
+                di = if (decoded.allowDbImport) 1 else 0
             )
         }
 
@@ -423,6 +443,8 @@ object AdminLicenseGenerator {
         val ex = extractInt("ex", 1)
         val lk = extractInt("lk", 1)
         val bg = extractInt("bg", 1)
+        val dx = extractInt("dx", 1)
+        val di = extractInt("di", 1)
 
         return AdminLicensePayload(
             v = v,
@@ -433,7 +455,9 @@ object AdminLicenseGenerator {
             mw = mw,
             ex = ex,
             lk = lk,
-            bg = bg
+            bg = bg,
+            dx = dx,
+            di = di
         )
     }
 }

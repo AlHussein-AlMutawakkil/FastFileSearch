@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.QrCode2
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Upgrade
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -231,6 +233,22 @@ fun LicenseSettingsScreen(
                                 title = "المزامنة التلقائية بالخلفية",
                                 icon = Icons.Outlined.Sync,
                                 isEnabled = payload?.allowBackgroundSync == true
+                            )
+                        }
+
+                        item {
+                            LicensePermissionRow(
+                                title = "تصدير قاعدة البيانات",
+                                icon = Icons.Outlined.Upload,
+                                isEnabled = payload?.allowDatabaseExport == true
+                            )
+                        }
+
+                        item {
+                            LicensePermissionRow(
+                                title = "استيراد قاعدة البيانات",
+                                icon = Icons.Outlined.Download,
+                                isEnabled = payload?.allowDatabaseImport == true
                             )
                         }
                     }

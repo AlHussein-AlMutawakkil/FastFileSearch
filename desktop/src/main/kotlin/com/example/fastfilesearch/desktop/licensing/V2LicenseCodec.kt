@@ -1,5 +1,6 @@
 package com.example.fastfilesearch.desktop.licensing
 
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
 import java.math.BigInteger
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -21,6 +22,7 @@ object V2LicenseCodec {
     const val R2_PREFIX = "R2"
     const val R2_VERSION = 2
     const val LICENSE_VERSION_2 = 2
+    const val LICENSE_VERSION_3 = 3
 
     const val PLATFORM_ANDROID = 0
     const val PLATFORM_WINDOWS = 1
@@ -138,6 +140,8 @@ object V2LicenseCodec {
         val allowAppLock: Boolean,
         val allowAccess: Boolean,
         val reservedBit: Boolean,
+        val allowDbExport: Boolean = true,
+        val allowDbImport: Boolean = true,
         val payloadBytes: ByteArray,
         val signatureBytes: ByteArray
     ) {
@@ -155,6 +159,8 @@ object V2LicenseCodec {
                 allowAppLock == other.allowAppLock &&
                 allowAccess == other.allowAccess &&
                 reservedBit == other.reservedBit &&
+                allowDbExport == other.allowDbExport &&
+                allowDbImport == other.allowDbImport &&
                 payloadBytes.contentEquals(other.payloadBytes) &&
                 signatureBytes.contentEquals(other.signatureBytes)
         }
@@ -171,6 +177,8 @@ object V2LicenseCodec {
             result = 31 * result + allowAppLock.hashCode()
             result = 31 * result + allowAccess.hashCode()
             result = 31 * result + reservedBit.hashCode()
+            result = 31 * result + allowDbExport.hashCode()
+            result = 31 * result + allowDbImport.hashCode()
             result = 31 * result + payloadBytes.contentHashCode()
             result = 31 * result + signatureBytes.contentHashCode()
             return result
@@ -201,7 +209,7 @@ object V2LicenseCodec {
         else -> "other"
     }
 
-    fun encodeAppVersionCompact(appVersion: String, versionCodeFallback: Int = 500): Int {
+    fun encodeAppVersionCompact(appVersion: String, versionCodeFallback: Int = 800): Int {
         val parts = appVersion.trim()
             .substringBefore(" ")
             .substringBefore("-")
@@ -615,46 +623,16 @@ object V2LicenseCodec {
             "${cleaned.substring(8, 12)}-${cleaned.substring(12, 16)}"
     }
 
-    private fun keySegment0(): IntArray = intArrayOf(
-        0xD4 xor 0x91, 0x2F xor 0x7A, 0xC1 xor 0x83, 0x5E xor 0x37,
-        0xA8 xor 0x42, 0x19 xor 0x6F, 0xE7 xor 0xB5, 0x33 xor 0x5D
-    )
-
-    private fun keySegment1(): IntArray = intArrayOf(
-        0x72 + 0x19, 0xD3 - 0x4E, 0x44 xor 0x2B, 0x9E xor 0xE1,
-        0x61 + 0x24, 0xC5 xor 0x98, 0x1A xor 0x4F, 0xB8 - 0x39
-    )
-
-    private fun keySegment2(): IntArray = intArrayOf(
-        (0x3C shl 1) xor 0x11, 0x8F xor 0x26, 0x51 + 0x47, 0xA9 xor 0x3F,
-        0x22 xor 0x79, 0xE4 xor 0x52, 0x7B - 0x1D, 0x90 xor 0xC7
-    )
-
-    private fun keySegment3(): IntArray = intArrayOf(
-        0x4D xor 0xA3, 0x66 + 0x3B, 0xF1 xor 0x6C, 0x15 xor 0x88,
-        0xC9 xor 0x7E, 0x3A + 0x55, 0x82 xor 0x29, 0xD7 xor 0x41
-    )
-
     private fun assembleSigningKey(): ByteArray {
-        val out = ByteArray(32)
-        val segs = arrayOf(keySegment0(), keySegment1(), keySegment2(), keySegment3())
-        var idx = 0
-        for (sIdx in segs.indices) {
-            val seg = segs[sIdx]
-            for (j in seg.indices) {
-                val mixer = ((idx * 17) + (sIdx * 31) + 0x5A) and 0xFF
-                out[idx] = (seg[j] xor mixer).toByte()
-                idx++
-            }
-        }
-        return out
+        return DesktopEditionConfig.current.assembleV2SigningKey()
     }
 
     internal fun computeHmacTruncated6(
         payload4: ByteArray,
         fpType: Int,
         deviceHash6: ByteArray,
-        installNonce: Int
+        installNonce: Int,
+        signingKeyOverride: ByteArray? = null
     ): ByteArray {
         require(payload4.size == 4) { "payload4 must be 4 bytes" }
         require(deviceHash6.size == 6) { "deviceHash6 must be 6 bytes" }
@@ -666,7 +644,7 @@ object V2LicenseCodec {
         input[11] = ((installNonce ushr 8) and 0xFF).toByte()
         input[12] = (installNonce and 0xFF).toByte()
 
-        val keyBytes = assembleSigningKey()
+        val keyBytes = signingKeyOverride?.copyOf() ?: assembleSigningKey()
         return try {
             val mac = Mac.getInstance("HmacSHA256")
             mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
@@ -677,7 +655,7 @@ object V2LicenseCodec {
         }
     }
 
-    fun packPayload4Bytes(
+    fun packLegacyV2Payload4Bytes(
         platform: Int,
         expiryDaysSince2025: Int,
         planTypeCode: Int,
@@ -707,6 +685,51 @@ object V2LicenseCodec {
         )
     }
 
+    fun packPayload4Bytes(
+        platform: Int,
+        expiryDaysSince2025: Int,
+        planTypeCode: Int,
+        maxFolders: Int,
+        allowExcel: Boolean,
+        allowAppLock: Boolean,
+        allowAccess: Boolean = true,
+        reservedBit: Boolean = false,
+        allowDbExport: Boolean = true,
+        allowDbImport: Boolean = true
+    ): ByteArray {
+        if ((maxFolders > 63 && allowDbExport && allowDbImport) || reservedBit) {
+            return packLegacyV2Payload4Bytes(
+                platform = platform,
+                expiryDaysSince2025 = expiryDaysSince2025,
+                planTypeCode = planTypeCode,
+                maxFolders = maxFolders,
+                allowExcel = allowExcel,
+                allowAppLock = allowAppLock,
+                allowAccess = allowAccess,
+                reservedBit = reservedBit
+            )
+        }
+        val verBits = (LICENSE_VERSION_3 and 0x03) shl 30
+        val platBits = (platform and 0x03) shl 28
+        val expBits = (expiryDaysSince2025.coerceIn(0, MAX_EXPIRY_DAYS) and 0x3FFF) shl 14
+        val planBits = (planTypeCode and 0x07) shl 11
+        val folderBits = (maxFolders.coerceIn(0, 63) and 0x3F) shl 5
+        val flagBits =
+            ((if (allowExcel) 1 else 0) shl 4) or
+                ((if (allowAppLock) 1 else 0) shl 3) or
+                ((if (allowAccess) 1 else 0) shl 2) or
+                ((if (allowDbExport) 1 else 0) shl 1) or
+                (if (allowDbImport) 1 else 0)
+
+        val word = verBits or platBits or expBits or planBits or folderBits or flagBits
+        return byteArrayOf(
+            ((word ushr 24) and 0xFF).toByte(),
+            ((word ushr 16) and 0xFF).toByte(),
+            ((word ushr 8) and 0xFF).toByte(),
+            (word and 0xFF).toByte()
+        )
+    }
+
     fun generateShortLicenseCode(
         platform: Int = PLATFORM_WINDOWS,
         expiryDaysSince2025: Int,
@@ -717,7 +740,10 @@ object V2LicenseCodec {
         allowAccess: Boolean = true,
         fpType: Int,
         deviceHash6: ByteArray,
-        installNonce: Int
+        installNonce: Int,
+        signingKeyOverride: ByteArray? = null,
+        allowDbExport: Boolean = true,
+        allowDbImport: Boolean = true
     ): String {
         val payload4 = packPayload4Bytes(
             platform = platform,
@@ -726,9 +752,11 @@ object V2LicenseCodec {
             maxFolders = maxFolders,
             allowExcel = allowExcel,
             allowAppLock = allowAppLock,
-            allowAccess = allowAccess
+            allowAccess = allowAccess,
+            allowDbExport = allowDbExport,
+            allowDbImport = allowDbImport
         )
-        val sig6 = computeHmacTruncated6(payload4, fpType, deviceHash6, installNonce)
+        val sig6 = computeHmacTruncated6(payload4, fpType, deviceHash6, installNonce, signingKeyOverride)
         val combined = ByteArray(10)
         System.arraycopy(payload4, 0, combined, 0, 4)
         System.arraycopy(sig6, 0, combined, 4, 6)
@@ -739,7 +767,8 @@ object V2LicenseCodec {
         rawCode: String,
         expectedFpType: Int,
         expectedDeviceHash6: ByteArray,
-        expectedInstallNonce: Int
+        expectedInstallNonce: Int,
+        signingKeyOverride: ByteArray? = null
     ): DecodedV2License? {
         return try {
             val combined = decodeBase32Unambiguous(rawCode)
@@ -752,13 +781,14 @@ object V2LicenseCodec {
                 (payload4[3].toInt() and 0xFF)
 
             val version = (word ushr 30) and 0x03
-            if (version != LICENSE_VERSION_2) return null
+            if (version != LICENSE_VERSION_2 && version != LICENSE_VERSION_3) return null
 
             val expectedSig6 = computeHmacTruncated6(
                 payload4 = payload4,
                 fpType = expectedFpType,
                 deviceHash6 = expectedDeviceHash6,
-                installNonce = expectedInstallNonce
+                installNonce = expectedInstallNonce,
+                signingKeyOverride = signingKeyOverride
             )
             if (!MessageDigest.isEqual(sig6, expectedSig6)) return null
 
@@ -778,11 +808,30 @@ object V2LicenseCodec {
         val platform = (word ushr 28) and 0x03
         val expiryDays = (word ushr 14) and 0x3FFF
         val planCode = (word ushr 11) and 0x07
-        val maxFolders = (word ushr 4) and 0x7F
-        val allowExcel = ((word ushr 3) and 0x01) == 1
-        val allowAppLock = ((word ushr 2) and 0x01) == 1
-        val allowAccess = ((word ushr 1) and 0x01) == 1
-        val reservedBit = (word and 0x01) == 1
+        val maxFolders: Int
+        val allowExcel: Boolean
+        val allowAppLock: Boolean
+        val allowAccess: Boolean
+        val reservedBit: Boolean
+        val allowDbExport: Boolean
+        val allowDbImport: Boolean
+        if (version == LICENSE_VERSION_2) {
+            maxFolders = (word ushr 4) and 0x7F
+            allowExcel = ((word ushr 3) and 0x01) == 1
+            allowAppLock = ((word ushr 2) and 0x01) == 1
+            allowAccess = ((word ushr 1) and 0x01) == 1
+            reservedBit = (word and 0x01) == 1
+            allowDbExport = true
+            allowDbImport = true
+        } else {
+            maxFolders = (word ushr 5) and 0x3F
+            allowExcel = ((word ushr 4) and 0x01) == 1
+            allowAppLock = ((word ushr 3) and 0x01) == 1
+            allowAccess = ((word ushr 2) and 0x01) == 1
+            reservedBit = false
+            allowDbExport = ((word ushr 1) and 0x01) == 1
+            allowDbImport = (word and 0x01) == 1
+        }
 
         return DecodedV2License(
             version = version,
@@ -796,6 +845,8 @@ object V2LicenseCodec {
             allowAppLock = allowAppLock,
             allowAccess = allowAccess,
             reservedBit = reservedBit,
+            allowDbExport = allowDbExport,
+            allowDbImport = allowDbImport,
             payloadBytes = payload4,
             signatureBytes = sig6
         )

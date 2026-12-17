@@ -46,7 +46,7 @@ data class WindowsDeviceInfo(
  */
 object WindowsDeviceIdProvider {
 
-    const val DESKTOP_APP_VERSION = "6.0.0"
+    const val DESKTOP_APP_VERSION = "8.0.0"
 
     @Volatile
     private var cachedDeviceInfo: WindowsDeviceInfo? = null

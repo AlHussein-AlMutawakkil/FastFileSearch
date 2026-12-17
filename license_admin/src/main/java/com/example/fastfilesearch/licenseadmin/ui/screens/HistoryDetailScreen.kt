@@ -229,6 +229,12 @@ fun HistoryDetailScreen(
                     item {
                         DetailPermissionRow(title = "المزامنة التلقائية للمجلدات", enabled = item.bgSync)
                     }
+                    item {
+                        DetailPermissionRow(title = "تصدير قاعدة البيانات", enabled = item.dbExport)
+                    }
+                    item {
+                        DetailPermissionRow(title = "استيراد قاعدة البيانات", enabled = item.dbImport)
+                    }
                 }
 
                 // Card 3: Client Device Info (if available)

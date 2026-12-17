@@ -24,14 +24,29 @@ android {
         applicationId = "com.example.fastfilesearch"
         minSdk = 26
         targetSdk = 37
-        versionCode = 710
-        versionName = "7.1.0"
+        versionCode = 800
+        versionName = "8.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("standard") {
+            dimension = "edition"
+            applicationId = "com.example.fastfilesearch"
+        }
+        create("militaryPolice") {
+            dimension = "edition"
+            applicationId = "com.alhussein.fastfilesearch.mp.v1"
+        }
+    }
+
+    defaultConfig {
 
         externalNativeBuild {
             cmake {
@@ -108,6 +123,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

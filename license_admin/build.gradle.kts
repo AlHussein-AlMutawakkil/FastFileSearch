@@ -43,8 +43,8 @@ android {
         applicationId = "com.example.fastfilesearch.licenseadmin"
         minSdk = 26
         targetSdk = 37
-        versionCode = 600
-        versionName = "6.0.0"
+        versionCode = 700
+        versionName = "7.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -54,6 +54,18 @@ android {
             "SUPABASE_PUBLISHABLE_KEY",
             "\"${escapeBuildConfigString(supabasePublishableKey)}\""
         )
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("standard") {
+            dimension = "edition"
+            applicationId = "com.example.fastfilesearch.licenseadmin"
+        }
+        create("militaryPolice") {
+            dimension = "edition"
+            applicationId = "com.alhussein.licenseadmin.mp.v1"
+        }
     }
 
     signingConfigs {

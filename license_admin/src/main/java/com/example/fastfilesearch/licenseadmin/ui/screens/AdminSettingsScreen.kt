@@ -30,7 +30,6 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Fingerprint
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -55,6 +54,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.licenseadmin.R
+import com.example.fastfilesearch.licenseadmin.edition.AdminEditionBrandLogo
+import com.example.fastfilesearch.licenseadmin.edition.EditionConfig
 import com.example.fastfilesearch.licenseadmin.security.AdminLockManager
 import com.example.fastfilesearch.licenseadmin.security.KeyStorageManager
 import com.example.fastfilesearch.licenseadmin.ui.components.AppNavigationRow
@@ -76,9 +77,9 @@ fun AdminSettingsScreen(
     val appVersion = remember(context) {
         try {
             val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            pInfo.versionName ?: "6.0.0"
+            pInfo.versionName ?: "7.0.0"
         } catch (_: Exception) {
-            "6.0.0"
+            "7.0.0"
         }
     }
 
@@ -200,12 +201,6 @@ fun AdminSettingsScreen(
                                         fontWeight = FontWeight.Medium,
                                         color = colors.textPrimary
                                     )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = if (hasKey) "تم التحقق ومطابقته مع المفتاح العام بنجاح" else "يجب استيراد private_key.pem لتوليد التراخيص",
-                                        fontSize = 13.sp,
-                                        color = colors.textSecondary
-                                    )
                                 }
                             }
                         }
@@ -214,7 +209,6 @@ fun AdminSettingsScreen(
                     item {
                         AppNavigationRow(
                             title = if (hasKey) "استبدال المفتاح باختيار ملف" else "استيراد المفتاح باختيار ملف",
-                            subtitle = "اختيار ملف private_key.pem جديد من الهاتف",
                             icon = Icons.Outlined.FileOpen,
                             onClick = {
                                 launchSafeFilePicker()
@@ -225,7 +219,6 @@ fun AdminSettingsScreen(
                     item {
                         AppNavigationRow(
                             title = "لصق نص المفتاح مباشرة",
-                            subtitle = "لصق محتوى المفتاح الخاص من الحافظة",
                             icon = Icons.Outlined.ContentPaste,
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -241,7 +234,6 @@ fun AdminSettingsScreen(
                         item {
                             AppNavigationRow(
                                 title = "حذف المفتاح الخاص من الجهاز",
-                                subtitle = "مسح المفتاح المشفر نهائياً من التخزين الآمن",
                                 icon = Icons.Outlined.DeleteOutline,
                                 onClick = {
                                     showDeleteKeyDialog = true
@@ -263,7 +255,6 @@ fun AdminSettingsScreen(
                     item {
                         AppToggleRow(
                             title = "قفل التطبيق بالبصمة أو رمز الشاشة",
-                            subtitle = "طلب تأكيد الهوية عند كل فتح لتطبيق مولّد التراخيص",
                             icon = Icons.Outlined.Fingerprint,
                             checked = isBiometricEnabled,
                             onCheckedChange = { enable ->
@@ -301,48 +292,25 @@ fun AdminSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_encrypted_shield),
-                                contentDescription = null,
-                                tint = colors.textPrimary,
-                                modifier = Modifier.size(24.dp)
+                            AdminEditionBrandLogo(
+                                standardSize = 24.dp,
+                                customSize = 38.dp,
+                                tint = colors.textPrimary
                             )
                             Column {
                                 Text(
-                                    text = "مولّد تراخيص بحث آمن",
+                                    text = "مولّد تراخيص ${EditionConfig.targetAppName}",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = colors.textPrimary
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "الإصدار $appVersion (ECDSA P-256 + KeyStore AES-256)",
+                                    text = "الإصدار $appVersion",
                                     fontSize = 13.sp,
                                     color = colors.textSecondary
                                 )
                             }
-                        }
-                    }
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = null,
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "لا يتم إرسال أي بيانات أو مفاتيح عبر الشبكة؛ كافة عمليات التوقيع والتشفير تتم محلياً بالكامل على جهازك.",
-                                fontSize = 12.sp,
-                                color = colors.textSecondary,
-                                lineHeight = 17.sp
-                            )
                         }
                     }
                 }

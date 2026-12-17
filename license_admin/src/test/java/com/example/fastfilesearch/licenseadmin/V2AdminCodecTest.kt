@@ -345,4 +345,38 @@ class V2AdminCodecTest {
         ).getOrThrow()
         assertEquals(generated, roundtripQr(generated))
     }
+
+    @Test
+    fun testAdminGeneratesIndependentDbExportAndImportFlagsAndDefaultsOldCodesToTrue() {
+        val hash6 = byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x05, 0x06)
+        val nonce = 0x5566
+
+        val code = AdminLicenseGenerator.generateV2License(
+            fpType = V2LicenseCodec.FP_TYPE_WIN,
+            deviceHash6 = hash6,
+            installNonce = nonce,
+            durationDays = 30L,
+            maxWorkspaces = 3,
+            excelExport = false,
+            appLock = true,
+            allowAccess = true,
+            platform = V2LicenseCodec.PLATFORM_WINDOWS,
+            dbExport = false,
+            dbImport = true
+        ).getOrThrow()
+
+        val payload = AdminLicenseGenerator.parsePayload(code, installationId = "BA-1111-2222-3333")
+        assertEquals(0, payload.ex)
+        assertEquals(1, payload.lk)
+        assertEquals(1, payload.bg)
+        assertEquals(0, payload.dx)
+        assertEquals(1, payload.di)
+
+        val v1JsonOld = """{"v":1,"id":"BA-1111-2222-3333","iat":100,"exp":0,"mw":0,"ex":1,"lk":1,"bg":1}"""
+        val v1B64 = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(v1JsonOld.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+        val parsedOldV1 = AdminLicenseGenerator.parsePayload("BA1.$v1B64.SIG")
+        assertEquals(1, parsedOldV1.dx)
+        assertEquals(1, parsedOldV1.di)
+    }
 }

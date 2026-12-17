@@ -286,4 +286,59 @@ class DesktopLicensingAndActivationTest {
         assertEquals(LicenseStatus.ACTIVE, res.status)
         assertEquals(5, res.payload?.maxWorkspaces)
     }
+
+    @Test
+    fun testDesktopSeparateDatabasePermissionsAndLegacyV2Compatibility() {
+        val deviceInfo = sampleDeviceInfo()
+        val nowMs = 1_795_651_200_000L
+        val expiryDays = V2LicenseCodec.calculateExpiryDaysSince2025(30L, nowMs / 1000L)
+
+        // Legacy V2 code (version 2) must keep DB export & import allowed
+        val baseDirLegacy = tempFolder.newFolder("db_perm_legacy")
+        val legacyMgr = DesktopLicenseManager(baseDirLegacy, deviceInfoProvider = { deviceInfo }, nowWallMillisProvider = { nowMs })
+        val legacyNonce = legacyMgr.getOrCreateInstallNonce()
+        val legacyPayload4 = V2LicenseCodec.packLegacyV2Payload4Bytes(
+            platform = V2LicenseCodec.PLATFORM_WINDOWS,
+            expiryDaysSince2025 = expiryDays,
+            planTypeCode = V2LicenseCodec.PLAN_MONTHLY,
+            maxFolders = 2,
+            allowExcel = false,
+            allowAppLock = true,
+            allowAccess = true,
+            reservedBit = false
+        )
+        val legacySig6 = V2LicenseCodec.computeHmacTruncated6(legacyPayload4, V2LicenseCodec.FP_TYPE_WIN, deviceInfo.digestPrefix6, legacyNonce)
+        val legacyCombined = ByteArray(10).also {
+            System.arraycopy(legacyPayload4, 0, it, 0, 4)
+            System.arraycopy(legacySig6, 0, it, 4, 6)
+        }
+        val legacyCode = V2LicenseCodec.formatGroupedCode16(V2LicenseCodec.encodeBase32Unambiguous(legacyCombined))
+        assertEquals(LicenseStatus.ACTIVE, legacyMgr.activateLicense(legacyCode).status)
+        assertFalse(legacyMgr.canExportExcel())
+        assertTrue(legacyMgr.canExportDatabase())
+        assertTrue(legacyMgr.canImportDatabase())
+
+        // New V3 code can restrict DB export & import independently from each other and Excel
+        val baseDirV3 = tempFolder.newFolder("db_perm_v3")
+        val v3Mgr = DesktopLicenseManager(baseDirV3, deviceInfoProvider = { deviceInfo }, nowWallMillisProvider = { nowMs })
+        val v3Nonce = v3Mgr.getOrCreateInstallNonce()
+        val v3Code = V2LicenseCodec.generateShortLicenseCode(
+            platform = V2LicenseCodec.PLATFORM_WINDOWS,
+            expiryDaysSince2025 = expiryDays,
+            planTypeCode = V2LicenseCodec.PLAN_MONTHLY,
+            maxFolders = 2,
+            allowExcel = true,
+            allowAppLock = true,
+            allowAccess = true,
+            fpType = V2LicenseCodec.FP_TYPE_WIN,
+            deviceHash6 = deviceInfo.digestPrefix6,
+            installNonce = v3Nonce,
+            allowDbExport = true,
+            allowDbImport = false
+        )
+        assertEquals(LicenseStatus.ACTIVE, v3Mgr.activateLicense(v3Code).status)
+        assertTrue(v3Mgr.canExportExcel())
+        assertTrue(v3Mgr.canExportDatabase())
+        assertFalse(v3Mgr.canImportDatabase())
+    }
 }

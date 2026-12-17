@@ -1,6 +1,8 @@
 package com.example.fastfilesearch.desktop.ui
 
 import androidx.compose.foundation.background
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
+import com.example.fastfilesearch.desktop.edition.DesktopEditionLogo
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -935,8 +937,9 @@ fun DesktopAboutScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        val appName = DesktopEditionConfig.current.appName
         Text(
-            text = "حول بحث آمن",
+            text = "حول $appName",
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             color = colors.textPrimary
@@ -965,14 +968,35 @@ fun DesktopAboutScreen(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (DesktopEditionConfig.current.brandLogoResource != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        DesktopEditionLogo(
+                            fallbackIcon = DesktopDesignTokens.AppLogo,
+                            standardSize = 32.dp,
+                            customSize = 40.dp,
+                            tint = colors.textPrimary,
+                            contentDescription = appName
+                        )
+                        Text(
+                            text = "$appName — إصدار سطح المكتب",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "$appName — إصدار سطح المكتب",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                }
                 Text(
-                    text = "بحث آمن — إصدار سطح المكتب",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary
-                )
-                Text(
-                    text = "بحث آمن محرك بحث محلي فائق السرعة وفهرسة متقدمة لمستندات أوفيس والجداول وقواعد بيانات Access وملفات PDF والنصوص مع مطابقة عربية ذكية ودعم كامل دون اتصال.",
+                    text = "$appName محرك بحث محلي فائق السرعة وفهرسة متقدمة لمستندات أوفيس والجداول وقواعد بيانات Access وملفات PDF والنصوص مع مطابقة عربية ذكية ودعم كامل دون اتصال.",
                     fontSize = 13.5.sp,
                     lineHeight = 20.sp,
                     color = colors.textSecondary
@@ -1034,7 +1058,7 @@ fun DesktopAboutScreen(
             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PolicyRow("اتفاقية الخدمة") {
                     policyTitle = "اتفاقية الخدمة"
-                    policyBody = "تطبيق «بحث آمن» هو أداة للبحث المحلي في الملفات والمستندات على جهازك دون إرسال أي بيانات إلى خوادم خارجية."
+                    policyBody = "تطبيق «$appName» هو أداة للبحث المحلي في الملفات والمستندات على جهازك دون إرسال أي بيانات إلى خوادم خارجية."
                 }
                 HorizontalDivider(color = colors.divider, thickness = 0.5.dp)
                 PolicyRow("سياسة الاستخدام") {

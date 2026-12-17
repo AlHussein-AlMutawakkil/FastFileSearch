@@ -75,8 +75,8 @@ fun UnifiedTextDetailDialog(
     val configuration = LocalConfiguration.current
     val screenHeight = configuration.screenHeightDp.dp
 
-    val highlightBg = if (isDark) Color(0xFF3D351A) else Color(0xFFFFECB3)
-    val highlightFg = if (isDark) Color(0xFFFFE082) else Color(0xFF332600)
+    val highlightBg = colors.highlightBg
+    val highlightFg = colors.highlightFg
 
     Dialog(
         onDismissRequest = onDismissRequest,

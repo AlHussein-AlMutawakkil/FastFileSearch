@@ -58,6 +58,7 @@ import com.example.fastfilesearch.SearchUiState
 import com.example.fastfilesearch.database.AppDataUsageHelper
 import com.example.fastfilesearch.database.DatabasePackageMode
 import com.example.fastfilesearch.database.PortableDatabasePackageCodec
+import com.example.fastfilesearch.edition.EditionConfig
 import com.example.fastfilesearch.security.AppLockManager
 import com.example.fastfilesearch.ui.components.AppNotificationManager
 import com.example.fastfilesearch.ui.designsystem.AppDesignTokens
@@ -76,6 +77,8 @@ import java.util.Locale
 fun DatabaseManagementScreen(
     uiState: SearchUiState,
     lockManager: AppLockManager,
+    canExportDatabase: Boolean = true,
+    canImportDatabase: Boolean = true,
     onRefreshStorageUsage: () -> Unit,
     onExportDatabaseToUri: (Uri, DatabasePackageMode, CharArray?) -> Unit,
     onImportFileSelected: (Uri) -> Unit,
@@ -147,7 +150,7 @@ fun DatabaseManagementScreen(
         pendingExportPasswordChars?.let { Arrays.fill(it, '\u0000') }
         pendingExportPasswordChars = passwordChars
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        val defaultName = "بحث_آمن_$stamp.${mode.extension}"
+        val defaultName = "${EditionConfig.exportFilePrefix}_$stamp.${mode.extension}"
         lockManager.suppressNextLockOnce()
         try {
             createBackupDocumentLauncher.launch(defaultName)
@@ -279,19 +282,29 @@ fun DatabaseManagementScreen(
                         AppPrimaryButton(
                             text = "تصدير قاعدة البيانات",
                             enabled = !uiState.isDatabaseTransferBusy && uiState.databaseError == null,
-                            onClick = { showExportModeDialog = true }
+                            onClick = {
+                                if (!canExportDatabase) {
+                                    AppNotificationManager.show("ميزة تصدير قاعدة البيانات غير مشمولة في الترخيص الحالي")
+                                } else {
+                                    showExportModeDialog = true
+                                }
+                            }
                         )
 
                         AppSecondaryButton(
                             text = "استيراد قاعدة البيانات",
                             enabled = !uiState.isDatabaseTransferBusy,
                             onClick = {
-                                lockManager.suppressNextLockOnce()
-                                try {
-                                    openBackupDocumentLauncher.launch(arrayOf("*/*"))
-                                } catch (e: Exception) {
-                                    lockManager.clearSuppressedLock()
-                                    AppNotificationManager.show("تعذر فتح مستعرض الملفات: ${e.localizedMessage}")
+                                if (!canImportDatabase) {
+                                    AppNotificationManager.show("ميزة استيراد قاعدة البيانات غير مشمولة في الترخيص الحالي")
+                                } else {
+                                    lockManager.suppressNextLockOnce()
+                                    try {
+                                        openBackupDocumentLauncher.launch(arrayOf("*/*"))
+                                    } catch (e: Exception) {
+                                        lockManager.clearSuppressedLock()
+                                        AppNotificationManager.show("تعذر فتح مستعرض الملفات: ${e.localizedMessage}")
+                                    }
                                 }
                             }
                         )

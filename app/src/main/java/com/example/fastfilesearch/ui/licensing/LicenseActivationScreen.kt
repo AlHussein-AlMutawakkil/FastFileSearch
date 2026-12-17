@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fastfilesearch.R
+import com.example.fastfilesearch.edition.EditionBrandLogo
 import com.example.fastfilesearch.licensing.LicenseManager
 import com.example.fastfilesearch.licensing.LicenseStatus
 import com.example.fastfilesearch.ui.components.AppNotificationManager
@@ -116,18 +118,16 @@ fun LicenseActivationScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                // App Logo (No white background card) + App Name
-                Icon(
-                    painter = painterResource(R.drawable.ic_app_logo),
+                // App Logo
+                EditionBrandLogo(
                     contentDescription = "شعار التطبيق",
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(60.dp)
+                    tint = colors.textPrimary
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "بحث آمن",
+                    text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary

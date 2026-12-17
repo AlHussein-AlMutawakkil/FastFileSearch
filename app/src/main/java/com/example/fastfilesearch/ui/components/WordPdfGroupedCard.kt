@@ -89,9 +89,9 @@ fun WordPdfGroupedCard(
     }
     val topBarTextColor = if (isDark) Color(0xFFE4E7EB) else Color(0xFF1F2937)
 
-    // Highlight text colors matching calm tint
-    val highlightBg = if (isDark) Color(0xFF3D351A) else Color(0xFFFFECB3)
-    val highlightFg = if (isDark) Color(0xFFFFE082) else Color(0xFF332600)
+    // Highlight text colors matching edition theme
+    val highlightBg = appColors.highlightBg
+    val highlightFg = appColors.highlightFg
 
     var localExpanded by remember { mutableStateOf(true) }
     val isCardExpanded = isExpanded ?: localExpanded

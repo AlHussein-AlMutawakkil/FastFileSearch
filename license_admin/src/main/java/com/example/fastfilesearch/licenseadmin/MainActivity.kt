@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
+import com.example.fastfilesearch.licenseadmin.edition.AdminEditionBrandLogo
 import com.example.fastfilesearch.licenseadmin.history.IssuedLicenseItem
 import com.example.fastfilesearch.licenseadmin.history.LicenseRenewalDraft
 import com.example.fastfilesearch.licenseadmin.security.AdminLockManager
@@ -177,11 +178,10 @@ fun AdminLockScreen(onUnlockClick: () -> Unit) {
                     .background(colors.cardBackground),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_encrypted_shield),
-                    contentDescription = null,
-                    tint = colors.textPrimary,
-                    modifier = Modifier.size(40.dp)
+                AdminEditionBrandLogo(
+                    standardSize = 40.dp,
+                    customSize = 58.dp,
+                    tint = colors.textPrimary
                 )
             }
 

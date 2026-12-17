@@ -30,6 +30,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.fastfilesearch.desktop.edition.DesktopEdition
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
 import com.example.fastfilesearch.desktop.engine.DesktopSearchEngine
 import com.example.fastfilesearch.desktop.export.DesktopExcelExporter
 import com.example.fastfilesearch.desktop.licensing.DesktopAppLockManager
@@ -643,9 +645,19 @@ class DesktopParityAndSelectionTest {
             }
         }.use { scene ->
             scene.render(100_000_000L)
-            assertEquals(Color(0xFF1C1C1E), lightPalette?.controlActiveBackground)
+            val expectedLightControlBg = if (DesktopEditionConfig.current == DesktopEdition.MILITARY_POLICE) {
+                Color(0xFFB01C24)
+            } else {
+                Color(0xFF1C1C1E)
+            }
+            val expectedDarkControlBg = if (DesktopEditionConfig.current == DesktopEdition.MILITARY_POLICE) {
+                Color(0xFFD62832)
+            } else {
+                Color(0xFFF4F5F7)
+            }
+            assertEquals(expectedLightControlBg, lightPalette?.controlActiveBackground)
             assertEquals(Color(0xFFF5F6F8), lightPalette?.screenBackground)
-            assertEquals(Color(0xFFF4F5F7), darkPalette?.controlActiveBackground)
+            assertEquals(expectedDarkControlBg, darkPalette?.controlActiveBackground)
             assertEquals(Color(0xFF0E0F12), darkPalette?.screenBackground)
             assertEquals(2 to 1, resultsSummary)
 

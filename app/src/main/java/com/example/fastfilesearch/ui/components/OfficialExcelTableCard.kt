@@ -978,8 +978,8 @@ internal fun ExcelTableDataRow(
     isHighlightedFromCitation: Boolean = false
 ) {
     val appColors = LocalAppColors.current
-    val highlightBg = if (isDark) Color(0xFF3D351A) else Color(0xFFFFECB3)
-    val highlightFg = if (isDark) Color(0xFFFFE082) else Color(0xFF332600)
+    val highlightBg = appColors.highlightBg
+    val highlightFg = appColors.highlightFg
 
     val rowNum = remember(result.rowNumber, result.location) {
         result.rowNumber?.toString() ?: extractSheetAndRow(result.location).second

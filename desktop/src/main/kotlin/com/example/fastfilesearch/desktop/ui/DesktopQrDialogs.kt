@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.fastfilesearch.desktop.edition.DesktopEditionConfig
 import com.example.fastfilesearch.desktop.licensing.DesktopQrCodeHelper
 
 private enum class DesktopQrCodeKind(val label: String) {
@@ -62,9 +63,9 @@ internal fun DesktopQrBarcodeOnlyDialog(
         r2Code
     }
     val fileDefaultName = if (selectedKind == DesktopQrCodeKind.ACTIVATION && hasActive) {
-        "safesearch_activation_qr.png"
+        "${DesktopEditionConfig.current.qrFilePrefix}_activation_qr.png"
     } else {
-        "safesearch_license_qr.png"
+        "${DesktopEditionConfig.current.qrFilePrefix}_license_qr.png"
     }
     val qrBitmap = remember(currentContent) {
         runCatching { DesktopQrCodeHelper.generateQrImageBitmap(currentContent, 512) }.getOrNull()

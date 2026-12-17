@@ -154,6 +154,10 @@ class DesktopLicenseManager(
 
     fun canUseBackgroundSync(): Boolean = getActivePayload()?.allowAccess == true
 
+    fun canExportDatabase(): Boolean = getActivePayload()?.allowDatabaseExport == true
+
+    fun canImportDatabase(): Boolean = getActivePayload()?.allowDatabaseImport == true
+
     private fun checkLicenseStatus(payload: LicensePayload): LicenseVerificationResult {
         val nowWall = nowWallMillisProvider()
         val nowUptime = try {

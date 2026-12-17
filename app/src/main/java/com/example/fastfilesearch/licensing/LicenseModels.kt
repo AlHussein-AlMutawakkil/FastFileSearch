@@ -17,13 +17,17 @@ data class LicensePayload(
     val mw: Int = 0, // Max Workspaces (0 = Unlimited)
     val ex: Int = 1, // Allow Excel Export (1 = true, 0 = false)
     val lk: Int = 1, // Allow App Lock (1 = true, 0 = false)
-    val bg: Int = 1  // Allow Background Sync (1 = true, 0 = false)
+    val bg: Int = 1, // Allow Background Sync (1 = true, 0 = false)
+    val dx: Int = 1, // Allow Database Export (1 = true, 0 = false)
+    val di: Int = 1  // Allow Database Import (1 = true, 0 = false)
 ) {
     val isPermanent: Boolean get() = exp <= 0L
 
     val allowExcelExport: Boolean get() = ex == 1
     val allowAppLock: Boolean get() = lk == 1
     val allowBackgroundSync: Boolean get() = bg == 1
+    val allowDatabaseExport: Boolean get() = dx == 1
+    val allowDatabaseImport: Boolean get() = di == 1
     val maxWorkspaces: Int get() = mw
 }
 
